@@ -63,46 +63,27 @@ struct ProgressBarView: View {
             .shadow(color: D.progressRim, radius: 0, y: 1)
     }
 
+    @ViewBuilder
     private func fill(_ style: FillStyle, width: CGFloat, track: CGFloat) -> some View {
-        Group {
-            // Removing the timeline also drops its old width. On return, the first width
-            // is the latest progress and only subsequent changes ease.
-            if Self.eases(item.status, visible: windowIsVisible, reduceMotion: reduceMotion) {
-                EasedFill(width: width, style: style)
-            } else {
-                DottedFill(width: width, style: style)
+        let content = DottedFill(width: width, style: style)
+            .opacity(Self.fillOpacity(for: item.status))
+            .overlay(alignment: .leading) {
+                if sweeps { ProgressLight(trackWidth: track, isRunning: true) }
             }
+        if Self.eases(item.status, visible: windowIsVisible, reduceMotion: reduceMotion) {
+            EasedFill(width: width, content: content)
+                .frame(width: width, height: D.Size.progressHeight)
+                .allowsHitTesting(false)
+        } else {
+            content.clipShape(Capsule())
         }
-        .opacity(Self.fillOpacity(for: item.status))
-        .overlay(alignment: .leading) {
-            if sweeps { ProgressLight(trackWidth: track, isRunning: true) }
-        }
-        .clipShape(Capsule())
     }
 
-    /// A stationary bar has no timeline, including when a completed card first appears.
+    /// A stationary bar needs no animation, even when a completed card first appears.
     static func eases(_ status: ItemStatus, visible: Bool, reduceMotion: Bool) -> Bool {
         status == .downloading && visible && !reduceMotion
     }
 
-    /// The fill easing to each new width (`FillEase`), 30 frames a second at most.
-    private struct EasedFill: View {
-        let width: CGFloat
-        let style: FillStyle
-        @State private var ease = FillEase()
-
-        var body: some View {
-            TimelineView(FillEase.Schedule(frames: ease.frames)) { context in
-                DottedFill(width: ease.width(at: context.date), style: style)
-            }
-            .onChange(of: width, initial: true) { _, width in
-                ease.move(to: width, at: .now)
-            }
-        }
-    }
-
-    /// The fill and its shader take the same width, so the dots are laid out for the
-    /// size drawn in every frame of an ease.
     private struct DottedFill: View {
         let width: CGFloat
         let style: FillStyle

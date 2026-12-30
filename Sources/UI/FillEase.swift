@@ -1,50 +1,56 @@
 import SwiftUI
 
-/// How a progress bar's fill moves to a new width: over `duration`, on the same curve
-/// as SwiftUI's `.easeOut`, but drawn at most 30 times a second (ADR-008). SwiftUI's
-/// own animation redraws the window on every display frame.
-struct FillEase {
-    static let duration: TimeInterval = 0.45
-    /// Frames fall on one 30 fps grid of the shared clock, so bars easing together
-    /// redraw in the same frames.
-    static let frame: TimeInterval = 1.0 / 30
+/// Reveal a fill already drawn at its destination width. Only the mask moves,
+/// in the render server, so the window and Metal fill need no per-frame updates.
+final class FillEase {
+    private static let interval = LiveProgress.interval / .seconds(1)
+    private static let rate = 30
+    private var lastChange: TimeInterval?
+    let mask = CALayer()
 
-    private(set) var from: CGFloat = 0
-    private(set) var to: CGFloat = 0
-    private(set) var start = Date.distantPast
-    private var placed = false
-
-    func width(at date: Date) -> CGFloat {
-        let progress = min(1, max(0, date.timeIntervalSince(start) / Self.duration))
-        return from + (to - from) * UnitCurve.easeOut.value(at: progress)
+    init() {
+        mask.anchorPoint = .zero
+        mask.backgroundColor = NSColor.black.cgColor
+        mask.cornerRadius = D.Size.progressHeight / 2
     }
 
-    /// Eases from where the fill is now to `width`. The first width is taken as it
-    /// is, as a bar that appears doesn't ease in.
-    mutating func move(to width: CGFloat, at now: Date) {
-        guard placed else {
-            (from, to, placed) = (width, width, true)
+    func move(to width: CGFloat, at now: TimeInterval = CACurrentMediaTime()) {
+        let previous = mask.bounds.width
+        guard previous != width else { return }
+        let elapsed = now - (lastChange ?? now)
+        lastChange = now
+        let shown = mask.presentation()?.bounds.width ?? previous
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.bounds.size = CGSize(width: width, height: D.Size.progressHeight)
+        CATransaction.commit()
+
+        // Snap on first placement and resets (e.g. when a total becomes known).
+        guard previous > 0, width > previous, width > shown else {
+            stop()
             return
         }
-        guard width != to else { return }
-        from = self.width(at: now)
-        to = width
-        start = now
+
+        // Progress is throttled, so the next line may arrive just after the interval.
+        // Follow that cadence, but never let a stall stretch the next update indefinitely.
+        let duration = min(max(elapsed, Self.interval), Self.interval * 1.25)
+        let count = max(1, Int(duration * Double(Self.rate)))
+        let animation = CAKeyframeAnimation(keyPath: "bounds.size.width")
+        animation.duration = duration
+        let rate = Float(Self.rate)
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: rate, preferred: rate)
+        // Discrete values cap changes even on fast displays. Each has two boundaries,
+        // and the model layer supplies the last step exactly at the reported width.
+        animation.calculationMode = .discrete
+        animation.keyTimes = (0 ... count).map { NSNumber(value: Double($0) / Double(count)) }
+        animation.values = (0 ..< count).map { index in
+            let fraction = CGFloat(index) / CGFloat(count)
+            return NSNumber(value: shown + (width - shown) * fraction)
+        }
+        mask.add(animation, forKey: "width")
     }
 
-    /// The ease's frames, ending with the first one at or after its end. Once it has
-    /// ended they are all past, so nothing redraws a bar at rest.
-    var frames: [Date] {
-        let end = start.timeIntervalSinceReferenceDate + Self.duration
-        let first = (start.timeIntervalSinceReferenceDate / Self.frame).rounded(.up) * Self.frame
-        return stride(from: first, to: end + Self.frame, by: Self.frame)
-            .map { Date(timeIntervalSinceReferenceDate: $0) }
-    }
-
-    /// The ease's frames for a `TimelineView`.
-    struct Schedule: TimelineSchedule {
-        let frames: [Date]
-
-        func entries(from _: Date, mode _: TimelineScheduleMode) -> [Date] { frames }
+    func stop() {
+        mask.removeAnimation(forKey: "width")
     }
 }

@@ -18,6 +18,7 @@ nonisolated struct RequestedFormat: Decodable {
 nonisolated struct VideoMetadata: Decodable {
     var id: String
     var title: String
+    var fileExtension: String?
     var thumbnail: String?
     var webpageURL: String?
     var width: Int?
@@ -43,6 +44,7 @@ nonisolated struct VideoMetadata: Decodable {
     enum CodingKeys: String, CodingKey {
         case id
         case title
+        case fileExtension = "ext"
         case thumbnail
         case webpageURL = "webpage_url"
         case width

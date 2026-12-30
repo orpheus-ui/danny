@@ -6,7 +6,9 @@ import Foundation
 /// a title change or with another container.
 nonisolated enum ExistingFiles {
     static let videoExtensions: Set = ["mp4", "mkv", "webm", "mov", "m4v"]
-    static let audioExtensions: Set = ["m4a", "mp3", "opus", "ogg", "aac", "flac", "wav"]
+    static let audioExtensions: Set = [
+        "m4a", "mp3", "opus", "ogg", "aac", "flac", "wav", "aif", "aiff", "alac", "wma", "mka",
+    ]
 
     /// A finished file of the same kind (video or audio) for this id, if any.
     static func find(id: String, audio: Bool, in directory: URL) -> URL? {
@@ -16,9 +18,12 @@ nonisolated enum ExistingFiles {
             .min { $0.lastPathComponent.count < $1.lastPathComponent.count }
     }
 
-    /// The suffix for "Keep Both": " (2)", or the first number no file uses yet.
-    static func keepBothSuffix(id: String, in directory: URL) -> String {
+    /// Audio extraction can consume and delete a video or another audio format
+    /// as its temporary input. Reserve a free stem across all extensions.
+    /// Keep Both always starts at " (2)", even if the old file is in a different folder.
+    @concurrent static func availableSuffix(id: String, in directory: URL, keepBoth: Bool) async -> String {
         let names = files(for: id, in: directory).map(\.lastPathComponent)
+        if !keepBoth, !names.contains(where: { $0.contains("[\(id)].") }) { return "" }
         var number = 2
         while names.contains(where: { $0.contains("[\(id)] (\(number)).") }) {
             number += 1

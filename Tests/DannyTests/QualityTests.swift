@@ -41,6 +41,23 @@ struct QualityTests {
     }
 
     @Test
+    func `a combined stream can supply audio without a separate audio track`() {
+        var combined = video("18", 360, "avc1", size: 500)
+        combined.acodec = "mp4a.40.2"
+        let options = QualitySelection.options(from: [combined], format: .compatible)
+        #expect(options.map(\.label) == ["360p", "Audio"])
+        #expect(options.last?.choice == .audio)
+        #expect(options.last?.bytes == nil)
+    }
+
+    @Test(arguments: [nil, 4320] as [Int?])
+    func `the picker keeps video first even without a standard height`(height: Int?) {
+        let stream = FormatInfo(formatID: "combined", height: height, vcodec: "avc1", acodec: "mp4a")
+        let options = QualitySelection.options(from: [stream], format: .compatible)
+        #expect(options.map(\.choice) == [.video(maxHeight: nil), .audio])
+    }
+
+    @Test
     func `video arguments cap the height and prefer compatible codecs`() {
         let arguments = QualitySelection.arguments(for: .video(maxHeight: 1080), format: .compatible)
         let selector = arguments[1]
@@ -66,10 +83,10 @@ struct QualityTests {
     }
 
     @Test
-    func `audio is extracted, as AAC when it has to play everywhere`() {
+    func `the audio probe prefers AAC for compatible downloads and never converts`() {
         #expect(QualitySelection.arguments(for: .audio, format: .compatible)
-            == ["-f", "ba[acodec^=mp4a]/ba/b", "-x", "--audio-format", "m4a"])
-        #expect(QualitySelection.arguments(for: .audio, format: .highest) == ["-f", "ba/b", "-x"])
+            == ["-f", "ba[acodec^=mp4a]/ba/b"])
+        #expect(QualitySelection.arguments(for: .audio, format: .highest) == ["-f", "ba/b"])
     }
 
     /// A page with only combined audio and video (a direct MP4 link) still gives audio:

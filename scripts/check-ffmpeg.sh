@@ -165,6 +165,12 @@ expect "extract audio to M4A (AAC)" audio.m4a "audio:aac" \
   -i "$MEDIA/audio-opus.webm" -vn -acodec aac -q:a 2.05 -bsf:a aac_adtstoasc
 expect "extract AAC without re-encoding" copied.m4a "audio:aac" \
   -i "$WORK/merged.mp4" -vn -acodec copy -bsf:a aac_adtstoasc
+expect "extract original Opus without re-encoding" copied.opus "audio:opus" \
+  -i "$MEDIA/audio-opus.webm" -vn -acodec copy
+expect "convert a combined stream to MP3 at 192 kbps" converted.mp3 "audio:mp3" \
+  -i "$WORK/merged.mp4" -vn -acodec libmp3lame -b:a 192k
+expect "convert Opus to M4A at a chosen bitrate" converted.m4a "audio:aac" \
+  -i "$MEDIA/audio-opus.webm" -vn -acodec aac -b:a 128k -bsf:a aac_adtstoasc
 
 # Subtitles, metadata and chapters, and the timestamp fixup.
 expect "embed WebVTT subtitles into MP4" subtitled.mp4 "video:h264 audio:aac subtitle:mov_text" \
@@ -184,6 +190,17 @@ tagged() {
   [ "$title" = Fixture ] && [ "$(grep -c . <<< "$chapters")" = 1 ]
 }
 check "  … and read them back" tagged
+expect "attach a cover and chapters to MP3" covered.mp3 "audio:mp3 video:png" \
+  -i "$WORK/converted.mp3" -i "$WORK/thumbnail.png" -i "$WORK/chapters.meta" \
+  -map 0:a -map 1:v -map_chapters 2 -c copy -disposition:v:0 attached_pic -id3v2_version 3
+audio_tags() {
+  local bitrate cover chapters
+  bitrate=$("$FFPROBE" -v error -select_streams a -show_entries stream=bit_rate -of csv=p=0 "$WORK/covered.mp3") \
+    && cover=$("$FFPROBE" -v error -select_streams v -show_entries stream_disposition=attached_pic -of csv=p=0 "$WORK/covered.mp3") \
+    && chapters=$("$FFPROBE" -v error -show_entries chapter_tags=title -of csv=p=0 "$WORK/covered.mp3") || return 1
+  [ "$bitrate" = 192000 ] && [ "$cover" = 1 ] && [ "$chapters" = Opening ]
+}
+check "read back the selected bitrate, attached artwork and audio chapter" audio_tags
 expect "fix up timestamps (setts)" retimed.mp4 "video:h264 audio:aac" \
   -i "$WORK/merged.mp4" -c copy -bsf setts=ts=TS-STARTPTS -map 0 -dn -ignore_unknown -ss 0.001
 

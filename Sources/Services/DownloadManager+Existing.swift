@@ -6,11 +6,21 @@ import Foundation
 extension DownloadManager {
     /// Before a download: extra arguments for where the file goes and what it is called,
     /// or nil when the card now asks what to do with the file already there.
-    func existingFileCheck(for itemID: UUID, videoID: String, choice: QualityChoice) async throws -> [String]? {
-        guard let item = items.first(where: { $0.id == itemID }) else { return [] }
-        let url = item.sourceURL
-        guard let existing = existingFile(id: videoID, audio: choice == .audio, url: url)
-        else { return outputArguments(for: url) }
+    func existingFileCheck(
+        for itemID: UUID, videoID: String, choice: QualityChoice, in directory: URL,
+    ) async throws -> [String]? {
+        guard let item = items.first(where: { $0.id == itemID }) else { return nil }
+        let audio = choice == .audio
+        func output(keepBoth: Bool = false) async throws -> [String] {
+            var suffix = ""
+            if audio || keepBoth {
+                suffix = await ExistingFiles.availableSuffix(id: videoID, in: directory, keepBoth: keepBoth)
+            }
+            try Task.checkCancellation()
+            return YTDLPClient.outputArguments(in: directory, template: settings.filenameTemplate, suffix: suffix)
+        }
+        guard let existing = existingFile(id: videoID, audio: audio, url: item.sourceURL)
+        else { return try await output() }
         switch item.existingFilePolicy ?? settings.existingFiles {
         case .replace:
             // Two sites can use the same video ID: only a file the history ties to this
@@ -26,10 +36,9 @@ extension DownloadManager {
             } catch {
                 throw YTDLPError(message: "Danny couldn't move the old file to the Trash.")
             }
-            return outputArguments(for: url)
+            return try await output()
         case .keepBoth:
-            let suffix = ExistingFiles.keepBothSuffix(id: videoID, in: downloadDirectory(for: url))
-            return outputArguments(for: url, suffix: suffix)
+            return try await output(keepBoth: true)
         case .ask:
             await askAboutExisting(itemID, file: existing)
             return nil
@@ -39,15 +48,6 @@ extension DownloadManager {
     /// Where a link's file goes: the chosen folder, or the site's folder inside it.
     func downloadDirectory(for url: URL) -> URL {
         SiteFolder.directory(for: url, in: outputDirectory, perSite: settings.folderPerSite)
-    }
-
-    /// The `-o` for a link's file, named by the chosen template.
-    func outputArguments(for url: URL, suffix: String = "") -> [String] {
-        YTDLPClient.outputArguments(
-            in: downloadDirectory(for: url),
-            template: settings.filenameTemplate,
-            suffix: suffix,
-        )
     }
 
     /// Where files of this link's video may be, the one a download goes to first: then the

@@ -96,7 +96,7 @@ nonisolated struct FormatInfo: Decodable, Sendable {
 nonisolated enum QualitySelection {
     private static let compatibleVideo = "[vcodec~='^(avc1|h264|hvc1|hev1|h265)']"
 
-    static func arguments(for choice: QualityChoice, format: FormatPreference) -> [String] {
+    static func arguments(for choice: QualityChoice, format: FormatPreference, audio: AudioOutput? = nil) -> [String] {
         switch choice {
         case let .video(maxHeight):
             let height = maxHeight.map { "[height<=\($0)]" } ?? ""
@@ -128,11 +128,7 @@ nonisolated enum QualitySelection {
             }
             return arguments
         case .audio:
-            switch format {
-            // `b` last: a page with only combined streams still gives its audio to `-x`.
-            case .compatible: return ["-f", "ba[acodec^=mp4a]/ba/b", "-x", "--audio-format", "m4a"]
-            case .highest: return ["-f", "ba/b", "-x"]
-            }
+            return (audio ?? AudioOutput(format: .legacyDefault(for: format), bitrate: .automatic)).selection
         }
     }
 
@@ -162,8 +158,13 @@ nonisolated enum QualitySelection {
             let bytes = best.size.map { $0 + (best.hasAudio ? 0 : bestAudio?.size ?? 0) }
             options.append(QualityOption(choice: .video(maxHeight: step.height), label: step.label, bytes: bytes))
         }
-        if let bestAudio {
-            options.append(QualityOption(choice: .audio, label: "Audio", bytes: bestAudio.size))
+        // Unknown heights and streams above 4K still need a video default.
+        if options.isEmpty, !allVideos.isEmpty {
+            options.append(QualityOption(choice: .video(maxHeight: nil), label: "Best", bytes: nil))
+        }
+        if bestAudio != nil || allVideos.contains(where: \.hasAudio) {
+            // A combined file's size includes video that extraction will discard.
+            options.append(QualityOption(choice: .audio, label: "Audio", bytes: bestAudio?.size))
         }
         return options
     }

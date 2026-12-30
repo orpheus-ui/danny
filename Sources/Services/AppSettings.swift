@@ -33,6 +33,8 @@ final class AppSettings {
         static let adsAllowedSites = "adsAllowedSites"
         static let quality = "quality"
         static let format = "format"
+        static let audioFormat = "audioFormat"
+        static let audioBitrate = "audioBitrate"
         static let keepsEngineCurrent = "keepsEngineCurrent"
         static let existingFiles = "existingFiles"
         static let filenameTemplate = "filenameTemplate"
@@ -84,6 +86,16 @@ final class AppSettings {
     var format: FormatPreference {
         didSet { defaults.set(format.rawValue, forKey: Key.format) }
     }
+
+    var audioFormat: AudioFormat {
+        didSet { defaults.set(audioFormat.rawValue, forKey: Key.audioFormat) }
+    }
+
+    var audioBitrate: AudioBitrate {
+        didSet { defaults.set(audioBitrate.rawValue, forKey: Key.audioBitrate) }
+    }
+
+    var audioOutput: AudioOutput { AudioOutput(format: audioFormat, bitrate: audioBitrate) }
 
     /// Fetch the latest yt-dlp each time Danny opens.
     var keepsEngineCurrent: Bool {
@@ -169,7 +181,15 @@ final class AppSettings {
 
     init(defaults: UserDefaults = .standard) {
         quality = defaults.string(forKey: Key.quality).flatMap(QualityPreference.init(rawValue:)) ?? .best
-        format = defaults.string(forKey: Key.format).flatMap(FormatPreference.init(rawValue:)) ?? .compatible
+        let videoFormat = defaults.string(forKey: Key.format).flatMap(FormatPreference.init(rawValue:)) ?? .compatible
+        format = videoFormat
+        let selectedAudio = defaults.string(forKey: Key.audioFormat).flatMap(AudioFormat.init(rawValue:))
+        audioFormat = selectedAudio ?? .legacyDefault(for: videoFormat)
+        // Migrate once so a later change to video preferences cannot change audio after a restart.
+        if selectedAudio == nil {
+            defaults.set(AudioFormat.legacyDefault(for: videoFormat).rawValue, forKey: Key.audioFormat)
+        }
+        audioBitrate = AudioBitrate(rawValue: defaults.integer(forKey: Key.audioBitrate)) ?? .automatic
         existingFiles = defaults.string(forKey: Key.existingFiles).flatMap(ExistingFilePolicy.init(rawValue:)) ?? .ask
         clipboard = defaults.string(forKey: Key.clipboard).flatMap(ClipboardPolicy.init(rawValue:)) ?? .ask
         filenameTemplate = defaults.string(forKey: Key.filenameTemplate).flatMap(FilenameTemplate.init(rawValue:))

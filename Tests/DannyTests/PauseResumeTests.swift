@@ -141,6 +141,34 @@ struct PauseResumeTests {
         #expect(runs.last == runs.first)
     }
 
+    @Test func `audio resumes with the original conversion even after changing the defaults`() async throws {
+        let manager = manager()
+        manager.settings.quality = .audioOnly
+        manager.settings.audioFormat = .mp3
+        manager.settings.audioBitrate = .kbps192
+        let id = try add(manager)
+        try await halfway(manager, id)
+        manager.pause(id: id)
+        let saved = try JSONEncoder().encode(manager.items)
+        let restored = try JSONDecoder().decode([DownloadItem].self, from: saved)
+        let run = try #require(DownloadManager.restored(restored).first?.run)
+        #expect(run.format == ["-f", "ba/b"])
+        let conversion = manager.settings.audioOutput.outputArguments(sourceExtension: nil)
+        #expect(run.output.suffix(conversion.count) == conversion[...])
+
+        manager.settings.audioFormat = .m4a
+        manager.settings.audioBitrate = .automatic
+        manager.settings.quality = .best
+        manager.resume(id: id)
+        for _ in 0 ..< 200 where engine.downloadRuns < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let runs = engine.destinations.withLock { $0 }
+        #expect(runs.count == 2)
+        #expect(runs.first == runs.last)
+        manager.cancel(id: id)
+    }
+
     @Test func `cancel after a settings change deletes the partial file where the run started`() async throws {
         let manager = manager()
         let id = try add(manager)

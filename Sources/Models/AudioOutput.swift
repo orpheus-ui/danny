@@ -1,0 +1,56 @@
+/// Audio only used to follow the video compatibility setting.
+nonisolated enum AudioFormat: String, CaseIterable, Codable, Identifiable, Sendable {
+    case m4a, mp3, original
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .m4a: "M4A (AAC)"
+        case .mp3: "MP3"
+        case .original: "Original audio"
+        }
+    }
+
+    static func legacyDefault(for videoFormat: FormatPreference) -> Self {
+        videoFormat == .compatible ? .m4a : .original
+    }
+}
+
+nonisolated enum AudioBitrate: Int, CaseIterable, Codable, Identifiable, Sendable {
+    case automatic = 0, kbps128 = 128, kbps192 = 192, kbps256 = 256, kbps320 = 320
+
+    var id: Int { rawValue }
+    var label: String { self == .automatic ? "Automatic" : "\(rawValue) kbps" }
+}
+
+nonisolated struct AudioOutput: Codable, Hashable, Sendable {
+    var format: AudioFormat
+    var bitrate: AudioBitrate
+
+    /// Prefer a native AAC stream for M4A. A combined stream can supply the
+    /// audio when the site has no separate audio track.
+    var selection: [String] {
+        ["-f", format == .m4a ? "ba[acodec^=mp4a]/ba/b" : "ba/b"]
+    }
+
+    /// These postprocessors only run on the downloaded file. yt-dlp copies a
+    /// matching codec and applies the bitrate only when it needs to encode.
+    func outputArguments(sourceExtension: String?) -> [String] {
+        var arguments = ["-x"]
+        // yt-dlp keeps these files as-is. Its cover processor would reject
+        // them after the audio had already downloaded successfully.
+        if format == .original, let sourceExtension,
+           ["wav", "aiff", "aif", "alac", "wma"].contains(sourceExtension.lowercased())
+        {
+            return arguments
+        }
+        if format != .original {
+            arguments += ["--audio-format", format.rawValue]
+            if bitrate != .automatic {
+                arguments += ["--audio-quality", "\(bitrate.rawValue)K"]
+            }
+        }
+        return arguments + ["--embed-thumbnail", "--embed-chapters"]
+    }
+}

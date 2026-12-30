@@ -40,6 +40,11 @@ Tests/DannyTests/       Swift Testing unit tests
    old file goes to the Trash, the new one is named `… [id] (2).ext`, or the card
    ends on the file already there. yt-dlp's "has already been downloaded" line
    leads to the same question when the check misses a file.
+   Audio extraction also leaves room for the input file, so extracting a
+   combined stream cannot consume an existing video with the same name.
+   `DownloadRun` keeps the stream selection separate from output naming and
+   postprocessing. A resumed probe repeats the selection. Conversion, artwork
+   and chapter options apply only to the download.
 5. `YTDLPClient.downloadStream` sends progress and postprocessor events to the manager.
    The card shows Merging only between yt-dlp's `Merger` start and finish events.
    Moving or remuxing a single file leaves the card in Downloading. A successful

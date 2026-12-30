@@ -34,6 +34,10 @@ Tests/DannyTests/       Swift Testing unit tests
 
 1. A URL arrives — `+` menu, ⌘⇧V, the clipboard watcher, or Browser Capture.
 2. `DownloadManager.add` queues a `DownloadItem` and `pump()` starts it when a slot is free.
+   Enter URL can attach a copy of a named or custom `QualityPreset`. Paste as Audio
+   starts with the current audio settings and asks for the format and conversion
+   bitrate. These choices travel with the card across restarts. Editing or deleting
+   a saved preset leaves the queued copy and other downloads alone.
 3. `YTDLPClient.probe` runs `yt-dlp -J` for title, size, resolution and thumbnail.
 4. Before downloading, `ExistingFiles` looks for a file of the same video and kind
    (video or audio) by its `[id]`. Depending on the card's answer or the setting, the

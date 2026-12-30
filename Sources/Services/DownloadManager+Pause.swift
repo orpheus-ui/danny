@@ -59,7 +59,9 @@ extension DownloadManager {
         guard var output = try await existingFileCheck(for: itemID, videoID: metadata.id, choice: choice, in: directory)
         else { return nil }
         if choice == .audio {
-            output += preset.audio.outputArguments(sourceExtension: metadata.fileExtension, thumbnail: metadata.thumbnail)
+            output += preset.audio.outputArguments(
+                sourceExtension: metadata.fileExtension, thumbnail: metadata.thumbnail,
+            )
         } else {
             output += preset.videoOutputArguments(for: metadata)
         }

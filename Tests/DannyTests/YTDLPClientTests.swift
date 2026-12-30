@@ -15,6 +15,20 @@ struct YTDLPClientTests {
         return .init(ytdlp: binary, ffmpegDirectory: nil)
     }
 
+    @Test func `an unsupported original audio track suggests an explicit conversion`() async throws {
+        let binary = try fakeYTDLP("echo 'ERROR: Postprocessing: audio conversion failed: Conversion failed!'\nexit 1")
+        let stream = try YTDLPClient().downloadStream(
+            url: #require(URL(string: "https://example.com/clip")), into: scratch.folder(), binaries: binary,
+            extraArguments: AudioOutput(format: .original, bitrate: .automatic).outputArguments(sourceExtension: "mp4"),
+        )
+        do {
+            for try await _ in stream {}
+            Issue.record("Expected the original audio copy to fail")
+        } catch let error as YTDLPError {
+            #expect(error.message.contains("MP3 or M4A"))
+        }
+    }
+
     @Test func `parses progress line`() throws {
         let event = try #require(YTDLPClient.parseProgressLine("@P|1048576|4194304|2.00MiB/s"))
         guard case let .progress(downloaded, total, speed, _) = event else {

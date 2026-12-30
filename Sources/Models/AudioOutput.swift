@@ -27,6 +27,7 @@ nonisolated enum AudioBitrate: Int, CaseIterable, Codable, Identifiable, Sendabl
 }
 
 nonisolated struct AudioOutput: Codable, Hashable, Sendable {
+    static let copyOriginal = "ExtractAudio+ffmpeg_o:-c:a copy"
     var format: AudioFormat
     var bitrate: AudioBitrate
 
@@ -43,7 +44,7 @@ nonisolated struct AudioOutput: Codable, Hashable, Sendable {
         if format == .original {
             // For unknown codecs yt-dlp defaults to MP3. Limit extraction to
             // stream copy so an unsupported track never gets re-encoded.
-            arguments += ["--postprocessor-args", "ExtractAudio+ffmpeg_o:-c:a copy"]
+            arguments += ["--postprocessor-args", Self.copyOriginal]
             // yt-dlp keeps these files as-is. Its cover processor would reject them.
             if let sourceExtension, ["wav", "aiff", "aif", "alac", "wma"].contains(sourceExtension.lowercased()) {
                 return arguments

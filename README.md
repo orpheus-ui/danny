@@ -55,11 +55,12 @@ Paste a link, watch it download, get a file. Native, light and private.
   and DASH (`mpd`) streams, with an ad and tracker blocker
 - **Sign in to sites:** downloads that need an account work as you, signed in on the
   site's own page
-- **Quality and format:** best, a resolution cap or audio only, or **Ask** to pick
-  from the formats on the card
+- **Quality presets** remember resolution, codec, container and audio settings.
+  Save a preset in [Settings → Quality](docs/screenshots/preset-quality.png).
+  Choose **Ask** for an on-card picker or use **⌘N** for a one-time override.
 - **Audio only** saves MP3, M4A or the original audio, including cover art and
-  chapters when supported. [Settings → Quality](docs/screenshots/audio-quality.png)
-  sets the bitrate for conversions. Matching audio streams keep their original bitrate.
+  chapters when supported. **⌥⌘V** opens the [audio picker](docs/screenshots/preset-audio.png)
+  for just the copied link. The bitrate applies only when converting audio.
 
 </td>
 <td width="50%" valign="top">
@@ -127,7 +128,8 @@ Homebrew is on the way: `brew install --cask orpheus-ui/tap/danny`.
 | Do | How |
 |---|---|
 | Download a link | **⌘V** in the window, drag it in, or **⌘⇧V** from anywhere in Danny |
-| Type a URL | **⌘N** or the **`+`** button |
+| Download just the audio | **⌥⌘V** in the window or **Download → Paste as Audio…**. Choose a format and press Return. |
+| Choose settings for one link | **⌘N** → [For this download](docs/screenshots/preset-add.png) → a saved preset or **Custom…** |
 | Grab a stream yt-dlp can't | **Browser Capture**: the globe button or **⌘⇧B**, then play the video and pick it from the sidebar |
 | Download as yourself | **Settings › Sources**: sign in to YouTube, Instagram, X, Facebook or any site you add |
 | Open a finished video | Double-click, Return, or Space for Quick Look |

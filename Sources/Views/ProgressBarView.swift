@@ -64,12 +64,20 @@ struct ProgressBarView: View {
     }
 
     private func fill(_ style: FillStyle, width: CGFloat, track: CGFloat) -> some View {
-        EasedFill(width: width, style: style)
-            .opacity(Self.fillOpacity(for: item.status))
-            .overlay(alignment: .leading) {
-                ProgressLight(trackWidth: track, isRunning: sweeps)
+        Group {
+            // Removing the timeline also drops its old width. On return, the first width
+            // is the latest progress and only subsequent changes ease.
+            if windowIsVisible {
+                EasedFill(width: width, style: style)
+            } else {
+                DottedFill(width: width, style: style)
             }
-            .clipShape(Capsule())
+        }
+        .opacity(Self.fillOpacity(for: item.status))
+        .overlay(alignment: .leading) {
+            ProgressLight(trackWidth: track, isRunning: sweeps)
+        }
+        .clipShape(Capsule())
     }
 
     /// The fill easing to each new width (`FillEase`), 30 frames a second at most.

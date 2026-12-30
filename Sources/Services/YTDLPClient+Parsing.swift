@@ -1,13 +1,22 @@
 import Foundation
 
-/// Hold final paths until the process has exited successfully.
+/// A collection can finish individual entries before the process exits.
 nonisolated struct DownloadReport {
     var errors: [String] = []
     var outputs: [String] = []
+    var completedTracks: [String] = []
+    var alreadySaved: Set<String> = []
     var artwork = ArtworkAttempt()
 
     mutating func read(_ line: String, staged: Bool) -> DownloadEvent? {
         artwork.observe(line)
+        if line.hasPrefix("TRACK:") {
+            let path = String(line.dropFirst(6))
+            guard !path.isEmpty, !alreadySaved.contains(path) else { return nil }
+            completedTracks.append(path)
+            outputs.append(path)
+            return nil
+        }
         if line.hasPrefix("FILE:") {
             let path = String(line.dropFirst(5))
             if !path.isEmpty { outputs.append(path) }
@@ -16,6 +25,14 @@ nonisolated struct DownloadReport {
         if let event = YTDLPClient.parseEvent(line, staged: staged) { return event }
         if line.contains("ERROR") { errors.append(line) }
         return nil
+    }
+
+    /// A later entry can fail even though an earlier one completed after_move.
+    /// Preserve those tracks once, even if artwork recovery repeats the page.
+    func recoverTracks(in workspace: AudioWorkspace?) throws -> Set<String> {
+        guard let workspace, !completedTracks.isEmpty else { return alreadySaved }
+        _ = try workspace.publish(completedTracks, keepBoth: true)
+        return alreadySaved.union(completedTracks)
     }
 
     func finalEvent(workspace: AudioWorkspace?, arguments: [String]) throws -> DownloadEvent? {

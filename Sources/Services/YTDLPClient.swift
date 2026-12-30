@@ -204,6 +204,7 @@ nonisolated struct YTDLPClient: Sendable {
     @concurrent
     private func runDownload(
         url: URL, into directory: URL, binaries: Binaries, extraArguments: [String],
+        alreadySaved: Set<String> = [],
         onEvent: @escaping @Sendable (DownloadEvent) -> Void,
     ) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -236,7 +237,7 @@ nonisolated struct YTDLPClient: Sendable {
             if process.isRunning { process.terminate() }
         }
 
-        var report = DownloadReport()
+        var report = DownloadReport(alreadySaved: alreadySaved)
 
         try await Self.running(process) {
             for await line in stdout.lines {
@@ -252,10 +253,12 @@ nonisolated struct YTDLPClient: Sendable {
 
         try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
+            let completed = try report.recoverTracks(in: workspace)
             if let workspace, let retry = report.artwork.retryArguments(for: extraArguments, errors: report.errors) {
                 try workspace.clearForArtworkRetry()
                 try await runDownload(
-                    url: url, into: directory, binaries: binaries, extraArguments: retry, onEvent: onEvent,
+                    url: url, into: directory, binaries: binaries, extraArguments: retry,
+                    alreadySaved: completed, onEvent: onEvent,
                 )
                 return
             }
@@ -268,7 +271,7 @@ nonisolated struct YTDLPClient: Sendable {
     static func downloadArguments(in directory: URL, progressTemplate: String) -> [String] {
         [
             "--newline", "--no-playlist", "--progress",
-            "--print", "after_move:FILE:%(filepath)s",
+            "--print", "after_move:%(playlist_index&TRACK|FILE)s:%(filepath)s",
             "--progress-template", progressTemplate,
             "--progress-template", "postprocess:@PP|%(progress.postprocessor)s|%(progress.status)s",
             // Only speeds up fragmented streams (DASH, HLS); more than ~8 invites rate limits.

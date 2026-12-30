@@ -3,6 +3,7 @@ import SwiftUI
 /// Host the texture and its passing light together, clipped by one rounded mask.
 struct EasedFill<Content: View>: NSViewRepresentable {
     let width: CGFloat
+    let trackWidth: CGFloat
     let content: Content
 
     func makeCoordinator() -> FillEase { FillEase() }
@@ -17,7 +18,7 @@ struct EasedFill<Content: View>: NSViewRepresentable {
 
     func updateNSView(_ view: NSHostingView<Content>, context: Context) {
         view.rootView = content
-        context.coordinator.move(to: width)
+        context.coordinator.move(to: width, trackWidth: trackWidth)
     }
 
     static func dismantleNSView(_ view: NSHostingView<Content>, coordinator: FillEase) {

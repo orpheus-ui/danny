@@ -6,6 +6,7 @@ final class FillEase {
     private static let interval = LiveProgress.interval / .seconds(1)
     private static let rate = 30
     private var lastChange: TimeInterval?
+    private var lastTrackWidth: CGFloat?
     let mask = CALayer()
 
     init() {
@@ -14,9 +15,11 @@ final class FillEase {
         mask.cornerRadius = D.Size.progressHeight / 2
     }
 
-    func move(to width: CGFloat, at now: TimeInterval = CACurrentMediaTime()) {
+    func move(to width: CGFloat, trackWidth: CGFloat, at now: TimeInterval = CACurrentMediaTime()) {
         let previous = mask.bounds.width
-        guard previous != width else { return }
+        let resized = lastTrackWidth != trackWidth
+        guard resized || previous != width else { return }
+        lastTrackWidth = trackWidth
         let elapsed = now - (lastChange ?? now)
         lastChange = now
         let shown = mask.presentation()?.bounds.width ?? previous
@@ -25,8 +28,9 @@ final class FillEase {
         mask.bounds.size = CGSize(width: width, height: D.Size.progressHeight)
         CATransaction.commit()
 
-        // Snap on first placement and resets (e.g. when a total becomes known).
-        guard previous > 0, width > previous, width > shown else {
+        // A resize changes geometry, even if simultaneous progress leaves the same target.
+        // Snap on first placement, resize and resets (e.g. when a total becomes known).
+        guard !resized, previous > 0, width > previous, width > shown else {
             stop()
             return
         }

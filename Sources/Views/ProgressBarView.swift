@@ -71,7 +71,7 @@ struct ProgressBarView: View {
                 if sweeps { ProgressLight(trackWidth: track, isRunning: true) }
             }
         if Self.eases(item.status, visible: windowIsVisible, reduceMotion: reduceMotion) {
-            EasedFill(width: width, content: content)
+            EasedFill(width: width, trackWidth: track, content: content)
                 .frame(width: width, height: D.Size.progressHeight)
                 .allowsHitTesting(false)
         } else {
@@ -99,8 +99,9 @@ struct ProgressBarView: View {
         }
     }
 
-    private func fillWidth(in total: CGFloat) -> CGFloat {
-        guard item.status == .downloading || item.status == .paused else { return total }
+    func fillWidth(in total: CGFloat) -> CGFloat {
+        // Merging can be followed by another postprocessor before the file is ready.
+        guard item.status == .downloading || item.status == .processing || item.status == .paused else { return total }
         // A card paused before its first byte has nothing to fill.
         guard let fraction = item.fractionCompleted else { return item.status == .paused ? 0 : total }
         let clamped = CGFloat(min(max(fraction, 0), 1))

@@ -4,21 +4,35 @@ import Testing
 
 @MainActor
 struct FillEaseTests {
+    @Test func `a resize places the fill immediately and cancels an ongoing reveal`() {
+        let ease = FillEase()
+        ease.move(to: 300, trackWidth: 600, at: 0)
+        ease.move(to: 500, trackWidth: 1000, at: 1)
+        #expect(ease.mask.bounds.width == 500)
+        #expect(ease.mask.animationKeys() == nil)
+        ease.move(to: 550, trackWidth: 1000, at: 2)
+        #expect(ease.mask.animation(forKey: "width") != nil)
+        ease.move(to: 550, trackWidth: 1100, at: 2.2)
+        #expect(ease.mask.animationKeys() == nil)
+        ease.move(to: 600, trackWidth: 1100, at: 3)
+        #expect(ease.mask.animation(forKey: "width") != nil)
+    }
+
     @Test func `a bar takes its first width and rests without an animation`() {
         let ease = FillEase()
-        ease.move(to: 120)
+        ease.move(to: 120, trackWidth: 600)
         #expect(ease.mask.bounds.width == 120)
         #expect(ease.mask.anchorPoint.x == 0)
         #expect(ease.mask.cornerRadius == D.Size.progressHeight / 2)
         #expect(ease.mask.animationKeys() == nil)
-        ease.move(to: 120)
+        ease.move(to: 120, trackWidth: 600)
         #expect(ease.mask.animationKeys() == nil)
     }
 
     @Test func `the reveal moves in even steps up to the next progress line`() throws {
         let ease = FillEase()
-        ease.move(to: 100, at: 0)
-        ease.move(to: 200, at: 1)
+        ease.move(to: 100, trackWidth: 600, at: 0)
+        ease.move(to: 200, trackWidth: 600, at: 1)
         let animation = try #require(ease.mask.animation(forKey: "width") as? CAKeyframeAnimation)
         let values = try #require(animation.values as? [NSNumber])
         let times = try #require(animation.keyTimes)
@@ -41,13 +55,13 @@ struct FillEaseTests {
 
     @Test func `the reveal follows slower updates but a stall cannot create a long animation`() throws {
         let ease = FillEase()
-        ease.move(to: 100, at: 0)
-        ease.move(to: 100, at: 0.8) // An identical update must not reset the clock.
-        ease.move(to: 130, at: 1.2)
+        ease.move(to: 100, trackWidth: 600, at: 0)
+        ease.move(to: 100, trackWidth: 600, at: 0.8) // An identical update must not reset the clock.
+        ease.move(to: 130, trackWidth: 600, at: 1.2)
         let slower = try #require(ease.mask.animation(forKey: "width") as? CAKeyframeAnimation)
         #expect(slower.duration == 1.2)
         #expect(slower.values?.count == 36)
-        ease.move(to: 150, at: 60)
+        ease.move(to: 150, trackWidth: 600, at: 60)
         let resumed = try #require(ease.mask.animation(forKey: "width") as? CAKeyframeAnimation)
         #expect(resumed.duration <= 1.25)
         let values = try #require(resumed.values as? [NSNumber])
@@ -58,19 +72,19 @@ struct FillEaseTests {
 
     @Test func `a reset cancels the running animation immediately`() {
         let ease = FillEase()
-        ease.move(to: 100)
-        ease.move(to: 200)
-        ease.move(to: 60)
+        ease.move(to: 100, trackWidth: 600)
+        ease.move(to: 200, trackWidth: 600)
+        ease.move(to: 60, trackWidth: 600)
         #expect(ease.mask.bounds.width == 60)
         #expect(ease.mask.animationKeys() == nil)
     }
 
     @Test func `a remounted bar snaps to current progress`() {
         let ease = FillEase()
-        ease.move(to: 0)
-        ease.move(to: 150)
+        ease.move(to: 0, trackWidth: 600)
+        ease.move(to: 150, trackWidth: 600)
         #expect(ease.mask.animationKeys() == nil)
-        ease.move(to: 300)
+        ease.move(to: 300, trackWidth: 600)
         ease.stop()
         #expect(ease.mask.animationKeys() == nil)
         #expect(ease.mask.bounds.width == 300)

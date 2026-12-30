@@ -39,6 +39,15 @@ and very little while downloading.
   work states its idle CPU in the PR (Activity Monitor or Instruments). Target:
   0.0% idle, low single digits while downloading.
 
+For comparable measurements, let a Release build settle for 10 seconds,
+then sample for 30 seconds with the window visible and again while hidden.
+Run an empty queue, six finished cards, one download and three downloads.
+Measure Danny and its child processes separately. With `proc_pid_rusage`,
+subtract the initial user and system CPU counters from the final readings,
+convert Mach ticks with `mach_timebase_info`, then divide CPU time by elapsed
+time. Package idle wakeups are cumulative too. Divide the change in
+`ri_pkg_idle_wkups` by elapsed seconds to get wakeups per second.
+
 ### 2. Clean as you go
 
 Structure, architecture and code stay clean — improved **gradually**, not by

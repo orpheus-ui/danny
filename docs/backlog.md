@@ -26,10 +26,9 @@ target milestone and move the link to the roadmap.
 - [#121](https://github.com/orpheus-ui/danny/issues/121) Move user-facing Swift strings into a String Catalog before localization.
 - [#122](https://github.com/orpheus-ui/danny/issues/122) Evaluate reducing the bundle size. Compare shared ffmpeg libraries with the two static tools and assess the impact of fetching yt-dlp on first use (ADR-012 and ADR-013).
 
-Card snapshots, visibility, live merge status and resource measurements are
-tracked in [M1](https://github.com/orpheus-ui/danny/milestone/1). The
-`DownloadManager` split and asynchronous process waits are in
-[M2](https://github.com/orpheus-ui/danny/milestone/5).
+The `DownloadManager` split and remaining process lifetime tests belong to
+[M2](https://github.com/orpheus-ui/danny/milestone/5). Both yt-dlp paths
+already await termination asynchronously.
 
 ## Downloads and organization
 

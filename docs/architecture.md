@@ -64,6 +64,13 @@ sign-in window loads without it.
 environment. yt-dlp runs off the main actor (`@concurrent`) and reports back
 through an `AsyncThrowingStream`.
 
+Each card reads its own `LiveProgress` line. A visible download reveals the
+latest reported width with a Core Animation mask at up to 30 fps. Resizing
+places the mask immediately. Merging preserves the known fraction. Static
+cards, covered windows and Reduce Motion skip the reveal. The quality picker
+draws only the countdown ticks still due while visible. Its automatic choice
+uses a separate continuous clock deadline in `DownloadManager`.
+
 Every yt-dlp run is pinned to the bundled QuickJS-ng (`Binaries.runtimeArguments`,
 ADR-016), which yt-dlp needs to read YouTube's player. When the first try is refused,
 the retry asks for other YouTube clients: iOS when signed out, `tv` and `mweb` when

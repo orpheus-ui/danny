@@ -44,6 +44,9 @@ struct MenuBarTests {
         var second = item(.downloading, fraction: 0.6)
         second.speedBytesPerSecond = 3_000_000
         #expect(list([first, second]).headline == "2 downloading · 5 MB/s")
+        #expect(list([item(.processing)]).headline == "1 merging")
+        #expect(list([item(.queued), item(.processing), item(.processing)]).headline == "2 merging")
+        #expect(list([first, item(.processing)]).headline == "1 downloading · 2 MB/s")
         #expect(list([item(.queued), item(.queued)]).headline == "2 waiting")
         #expect(list([item(.paused), item(.paused)]).headline == "2 paused")
         #expect(list([item(.paused), item(.paused)]).active.isEmpty)

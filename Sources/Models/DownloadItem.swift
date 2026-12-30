@@ -149,7 +149,7 @@ enum ClipboardPolicy: String, CaseIterable, Identifiable {
 
 /// The destination and format a download started with. Resume reuses them whatever the
 /// settings say by then, so yt-dlp continues its `.part` files instead of starting over.
-struct DownloadRun: Codable, Hashable {
+nonisolated struct DownloadRun: Codable, Hashable, Sendable {
     var directory: URL
     /// Stream selection reused by the probe and the download.
     var format: [String]

@@ -23,6 +23,7 @@ nonisolated struct VideoMetadata: Decodable {
     var acodec: String?
     var thumbnail: String?
     var webpageURL: String?
+    var webpageURLDomain: String?
     var width: Int?
     var height: Int?
     var duration: Double?
@@ -50,6 +51,7 @@ nonisolated struct VideoMetadata: Decodable {
         case vcodec, acodec
         case thumbnail
         case webpageURL = "webpage_url"
+        case webpageURLDomain = "webpage_url_domain"
         case width
         case height
         case duration

@@ -86,7 +86,9 @@ nonisolated struct FormatInfo: Decodable, Sendable {
 
     var size: Int64? { filesize ?? filesizeApprox }
     var hasVideo: Bool { vcodec.map { $0 != "none" } ?? isUnprobedVideo }
-    var hasAudio: Bool { acodec.map { $0 != "none" } ?? isUnprobedVideo }
+    /// yt-dlp treats a stream explicitly marked as audio-only as eligible for
+    /// `ba` even when the extractor omitted its codec.
+    var hasAudio: Bool { acodec.map { $0 != "none" } ?? (vcodec == "none" || isUnprobedVideo) }
 
     /// The generic extractor leaves both codecs unknown on direct video links.
     /// Offer the combined stream unless the probe identifies a missing track.
@@ -111,6 +113,12 @@ nonisolated enum QualitySelection {
         "[vcodec~='(?i)^(\(prefixes))']"
     }
 
+    /// `bv*` ranks video-only and combined streams together. A combined file
+    /// keeps its own audio, so only admit one with AAC in the compatible pass.
+    private static func withAAC(_ video: String) -> [String] {
+        ["bv*\(video)[acodec~='^(none$|mp4a)']+ba[acodec^=mp4a]", "b\(video)[acodec^=mp4a]"]
+    }
+
     static func arguments(
         for choice: QualityChoice, format: FormatPreference, audio: AudioOutput? = nil,
         codec: VideoCodec = .automatic, container: VideoContainer = .automatic,
@@ -122,19 +130,10 @@ nonisolated enum QualitySelection {
             let compatible = format == .compatible || container == .mp4
             if codec != .automatic {
                 let video = videoFilter(codec.prefixes.joined(separator: "|")) + height
-                if compatible {
-                    choices += ["bv\(video)+ba[acodec^=mp4a]", "b\(video)[acodec^=mp4a]"]
-                }
-                choices += ["bv\(video)+ba", "b\(video)"]
+                if compatible { choices += withAAC(video) }
+                choices += ["bv*\(video)+ba", "b\(video)"]
             }
-            if compatible {
-                // Compatible codecs first: a video-only stream with AAC, or one file
-                // that already has both. `bv*` could bring its own non-AAC audio.
-                choices += [
-                    "bv\(compatibleVideo)\(height)+ba[acodec^=mp4a]",
-                    "b\(compatibleVideo)\(height)[acodec^=mp4a]",
-                ]
-            }
+            if compatible { choices += withAAC(compatibleVideo + height) }
             // Then any codec under the cap, then anything rather than failing.
             choices += ["bv*\(height)+ba", "b\(height)", "bv*+ba", "b"]
             var seen = Set<String>()

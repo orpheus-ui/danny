@@ -45,7 +45,9 @@ extension DownloadManager {
         if let item = items.first(where: { $0.id == itemID }), var kept = item.run {
             if kept.extractsAudio {
                 let shared = items.contains { $0.id != itemID && $0.videoID == item.videoID && $0.status.isActive }
-                try kept.stageLegacyAudio(for: item, shared: shared)
+                let source = LegacyAudioSource(item, metadata: metadata)
+                try await kept.stageLegacyAudio(for: source, shared: shared)
+                try Task.checkCancellation()
                 if kept != item.run {
                     updateItem(itemID) { $0.run = kept }
                     saveSoon()

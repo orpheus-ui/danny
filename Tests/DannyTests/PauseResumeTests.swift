@@ -312,6 +312,24 @@ struct PauseResumeTests {
 }
 
 extension PauseResumeTests {
+    @Test func `a cancelled migration leaves the saved run unchanged`() async throws {
+        let manager = manager()
+        let id = try add(manager)
+        manager.pause(id: id)
+        let run = DownloadRun(directory: folder, format: ["-x"], output: YTDLPClient.outputArguments(in: folder))
+        manager.updateItem(id) { $0.run = run }
+        let url = try #require(manager.items.first?.sourceURL)
+        let task = Task { @MainActor in
+            try await manager.destination(
+                for: id, url: url, metadata: VideoMetadata(id: "abc", title: "Clip"),
+                preset: manager.settings.qualityPreset,
+            )
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(manager.items.first?.run == run)
+    }
+
     @Test(arguments: [true, false])
     func `audio never resumes a truncated conversion after pause or abrupt exit`(paused: Bool) throws {
         let workspace = AudioWorkspace(in: folder, id: UUID())

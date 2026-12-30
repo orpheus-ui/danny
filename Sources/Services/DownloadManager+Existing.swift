@@ -147,12 +147,8 @@ extension DownloadManager {
             try? await Task.sleep(for: .seconds(1))
             if let run = item.run, run.extractsAudio {
                 guard !items.contains(where: { $0.id == item.id && $0.status.isActive }) else { return }
-                AudioWorkspace(in: run.directory, id: item.id).clean()
-                if !items.contains(where: { $0.videoID == videoID && $0.status.isActive }) {
-                    for file in run.legacyAudioPartials(for: item) {
-                        try? FileManager.default.removeItem(at: file)
-                    }
-                }
+                let shared = items.contains { $0.videoID == videoID && $0.status.isActive }
+                await run.removeAudioPartials(for: LegacyAudioSource(item), shared: shared)
                 return
             }
             // Another card for the same video (another link to it) may be using them.

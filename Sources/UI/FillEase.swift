@@ -35,9 +35,10 @@ final class FillEase {
             return
         }
 
-        // Progress is throttled, so the next line may arrive just after the interval.
-        // Follow that cadence, but never let a stall stretch the next update indefinitely.
-        let duration = min(max(elapsed, Self.interval), Self.interval * 1.25)
+        // A report just inside the throttle window can leave two seconds between
+        // updates. Follow that cadence. After a longer stall, start fresh.
+        let cadence = elapsed < 3 * Self.interval ? elapsed : Self.interval
+        let duration = min(max(cadence, Self.interval), 2 * Self.interval)
         let count = max(1, Int(duration * Double(Self.rate)))
         let animation = CAKeyframeAnimation(keyPath: "bounds.size.width")
         animation.duration = duration

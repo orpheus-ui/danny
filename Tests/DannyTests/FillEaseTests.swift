@@ -63,7 +63,7 @@ struct FillEaseTests {
         #expect(slower.values?.count == 36)
         ease.move(to: 150, trackWidth: 600, at: 60)
         let resumed = try #require(ease.mask.animation(forKey: "width") as? CAKeyframeAnimation)
-        #expect(resumed.duration <= 1.25)
+        #expect(resumed.duration == 1)
         let values = try #require(resumed.values as? [NSNumber])
         #expect(Double(values.count) / resumed.duration <= 30)
         #expect(values.allSatisfy { $0.doubleValue <= 150 })
@@ -77,6 +77,16 @@ struct FillEaseTests {
         ease.move(to: 60, trackWidth: 600)
         #expect(ease.mask.bounds.width == 60)
         #expect(ease.mask.animationKeys() == nil)
+    }
+
+    @Test func `the fill follows reports arriving every two seconds`() throws {
+        let ease = FillEase()
+        ease.move(to: 100, trackWidth: 600, at: 0)
+        ease.move(to: 160, trackWidth: 600, at: 2)
+        let animation = try #require(ease.mask.animation(forKey: "width") as? CAKeyframeAnimation)
+        #expect(animation.duration == 2)
+        #expect(animation.values?.count == 60)
+        #expect(ease.mask.bounds.width == 160)
     }
 
     @Test func `a remounted bar snaps to current progress`() {

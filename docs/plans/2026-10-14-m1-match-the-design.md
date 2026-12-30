@@ -35,7 +35,7 @@ A `[[stitchable]]` Metal shader draws the fill and the halftone dots around the
 capsule's curve. Core Animation moves a light across all bars on a shared
 seven-second clock. The light stops when the window is hidden or Reduce Motion
 is on. A mask reveals the fill in even steps over the interval between
-progress reports, capped at 1.25 seconds. The bar stops at the reported
+progress reports, capped at two seconds. The bar stops at the reported
 value if a download stalls.
 
 Window visibility gates the mask and the quality countdown. The manager

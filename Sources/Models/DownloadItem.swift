@@ -66,6 +66,10 @@ struct DownloadItem: Identifiable, Codable, Hashable {
     /// While choosing: the options on the card, and when the default starts.
     var qualityOptions: [QualityOption]?
     var choiceDeadline: Date?
+    /// Only while the card is asking which captions to save.
+    var subtitleOptions: [SubtitleTrack]?
+    /// Nil until answered. An empty list means the user chose to skip subtitles.
+    var subtitleSelection: [SubtitleTrack]?
     /// What to do when the file is already there; nil follows the setting.
     var existingFilePolicy: ExistingFilePolicy?
     /// While `.existing`: the file found and its resolution, when known.

@@ -55,7 +55,8 @@ extension DownloadManager {
             }
             return kept
         }
-        guard let choice = qualityChoice(for: itemID, metadata: metadata, preset: preset) else { return nil }
+        guard let choice = qualityChoice(for: itemID, metadata: metadata, preset: preset),
+              let extras = videoExtras(for: itemID, choice: choice, metadata: metadata) else { return nil }
         let format = preset.arguments(for: choice)
         let directory = downloadDirectory(for: url)
         guard var output = try await existingFileCheck(for: itemID, videoID: metadata.id, choice: choice, in: directory)
@@ -65,7 +66,7 @@ extension DownloadManager {
                 sourceExtension: metadata.fileExtension, thumbnail: metadata.thumbnail,
             )
         } else {
-            output += preset.videoOutputArguments(for: metadata)
+            output += preset.videoOutputArguments(for: metadata) + extras
         }
         let started = DownloadRun(directory: directory, format: format, output: output)
         updateItem(itemID) { $0.run = started }
@@ -95,6 +96,9 @@ extension DownloadManager {
             item.run?.separateAudioArguments()
             guard item.status.isActive, item.status != .paused else { return item }
             item.status = .queued
+            item.subtitleOptions = nil
+            item.qualityOptions = nil
+            item.choiceDeadline = nil
             item.fractionCompleted = nil
             item.speedBytesPerSecond = nil
             return item

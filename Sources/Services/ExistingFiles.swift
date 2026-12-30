@@ -48,10 +48,15 @@ nonisolated enum ExistingFiles {
         return cards.first { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path == path }?.host
     }
 
-    /// An unfinished download's files: more than one extension after the id, as in
-    /// `… [id].mp4.part`, `… [id].f137.mp4` or `… [id].mp4.ytdl`.
+    /// A second extension can also be a completed subtitle (`… [id].fr.vtt`).
+    /// Delete only unfinished transfers, fragments and intermediate media files.
     static func partials(id: String, in directory: URL) -> [URL] {
-        matching(marker(id) + #"(?: \(\d+\))?\.[^.]+\.[^/]+$"#, in: directory)
+        let candidates = matching(marker(id) + #"(?: \(\d+\))?\.[^.]+\.[^/]+$"#, in: directory)
+        return candidates.filter { file in
+            let suffix = file.pathExtension.lowercased()
+            return suffix == "part" || suffix == "ytdl" || suffix.hasPrefix("part-frag")
+                || videoExtensions.contains(suffix) || audioExtensions.contains(suffix)
+        }
     }
 
     private static func files(for id: String, in directory: URL) -> [URL] {

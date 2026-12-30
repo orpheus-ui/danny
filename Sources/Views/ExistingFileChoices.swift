@@ -16,13 +16,13 @@ struct ExistingFileChoices: View {
                 .truncationMode(.tail)
                 .layoutPriority(-1)
             Spacer(minLength: 4)
-            chip("Replace", help: "Move the file you have to the Trash and download again") {
+            CardChoiceChip(title: "Replace", help: "Move the file you have to the Trash and download again") {
                 onResolve(.replace)
             }
-            chip("Keep Both", isPrimary: true, help: "Download again beside the file you have") {
+            CardChoiceChip(title: "Keep Both", isPrimary: true, help: "Download again beside the file you have") {
                 onResolve(.keepBoth)
             }
-            chip("Show in Finder", help: "Keep the file you have and show it") { onKeep() }
+            CardChoiceChip(title: "Show in Finder", help: "Keep the file you have and show it") { onKeep() }
         }
         .frame(height: 24)
     }
@@ -30,10 +30,16 @@ struct ExistingFileChoices: View {
     private var summary: String {
         existing.resolution.map { "You already have this · \($0)" } ?? "You already have this"
     }
+}
 
-    private func chip(
-        _ title: String, isPrimary: Bool = false, help: String, action: @escaping () -> Void,
-    ) -> some View {
+/// A compact action in the card's progress area while a decision is pending.
+struct CardChoiceChip: View {
+    let title: String
+    var isPrimary = false
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: .bold))

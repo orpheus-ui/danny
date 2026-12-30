@@ -54,6 +54,8 @@ extension DownloadManager {
         }
     }
 
+    var outputDirectory: URL { settings.downloadDirectory }
+
     /// Where a link's file goes: the chosen folder, or the site's folder inside it.
     func downloadDirectory(for url: URL) -> URL {
         SiteFolder.directory(for: url, in: outputDirectory, perSite: settings.folderPerSite)

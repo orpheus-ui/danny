@@ -43,6 +43,8 @@ nonisolated struct VideoMetadata: Decodable {
 
     /// Every format the site offers, for the quality options.
     var formats: [FormatInfo]?
+    var subtitles: SubtitleLanguages?
+    var automaticCaptions: SubtitleLanguages?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -58,7 +60,8 @@ nonisolated struct VideoMetadata: Decodable {
         case filesizeApprox = "filesize_approx"
         case extractor
         case requestedFormats = "requested_formats"
-        case formats
+        case formats, subtitles
+        case automaticCaptions = "automatic_captions"
     }
 
     var resolutionLabel: String? {
@@ -217,7 +220,7 @@ nonisolated struct YTDLPClient: Sendable {
         let progressTemplate =
             // The exact size when yt-dlp has it, else its estimate (fragmented streams).
             "download:\u{40}P|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s"
-                + "|%(progress._speed_str)s|%(info.format_id)s"
+                + "|%(progress._speed_str)s|%(info.format_id)s|%(info.ext)s"
 
         var arguments = Self.downloadArguments(in: directory, progressTemplate: progressTemplate)
         if let ffmpeg = binaries.ffmpegDirectory {

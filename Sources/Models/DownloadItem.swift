@@ -1,6 +1,6 @@
 import Foundation
 
-enum ItemStatus: String, Codable, Comparable {
+enum ItemStatus: String, CaseIterable, Codable, Comparable {
     case queued
     case resolving
     /// Waiting for the user to pick a quality on the card.

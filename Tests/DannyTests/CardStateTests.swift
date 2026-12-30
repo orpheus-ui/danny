@@ -28,9 +28,7 @@ struct CardStateTests {
         }
     }
 
-    @Test(arguments: [
-        ItemStatus.queued, .resolving, .choosing, .existing, .downloading, .processing, .paused, .finished, .failed,
-    ])
+    @Test(arguments: ItemStatus.allCases)
     func `every state has a sample card`(status: ItemStatus) {
         #expect(DownloadItem.samples.contains { $0.status == status })
     }

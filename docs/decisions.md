@@ -316,3 +316,26 @@ and fill the captured list, which is what Browser Capture needs.
 
 Would change if a permissively licensed list of the same quality appears, or if
 missed ads become a common complaint.
+
+## ADR-020 — Compare download cards in an offscreen macOS window
+
+**2026-12-30 · Accepted**
+
+`CardSnapshotTests` hosts the real `DownloadCardView` in a borderless window
+that stays offscreen. SwiftUI's `ImageRenderer` left the horizontal picker blank
+and drew a placeholder for the AppKit light. AppKit captures the controls with
+`cacheDisplay` and needs no extra test dependency. Both the window and its
+bitmap use 2× scale so the attached display doesn't set the text resolution.
+
+Each `ItemStatus` uses a sample at rest with fixed progress, a fixed clock and
+local artwork. The 624 × 105 pt frame reflects the 640 pt window with M1.5's
+8 pt side insets. The original design used 16 pt insets. The bitmap covers
+layout, labels, icons, gradients and fill widths. Review the Metal halftone
+and moving light in a running build because offscreen drawing omits them.
+
+The reference PNGs live outside the app in `Tests/Fixtures/Cards`. Dimensions
+must match. For each sRGB pixel, take the largest absolute channel difference
+on a 0–255 scale. Its mean must be at most 1 across the card and at most 14 in
+each 16 × 16 pixel tile. That allows small rounding differences while catching
+a change as small as one countdown digit. Tests write candidates only on
+failure. [Engineering](engineering.md#card-snapshots) covers review and replacement.

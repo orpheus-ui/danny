@@ -1,8 +1,8 @@
 # Roadmap
 
 **Next release: v1.0.0. Current milestone: M1 — Match the design.**
-Start with [card snapshots](https://github.com/orpheus-ui/danny/issues/81) to
-protect the nine shipped card layouts before changing animation and progress.
+Finish validating [all nine card snapshots](https://github.com/orpheus-ui/danny/issues/81)
+before [pausing animations in hidden windows](https://github.com/orpheus-ui/danny/issues/82).
 
 The roadmap sets release scope and order. [GitHub milestones](https://github.com/orpheus-ui/danny/milestones)
 track individual issues and their acceptance criteria. [Plans](plans/) describe

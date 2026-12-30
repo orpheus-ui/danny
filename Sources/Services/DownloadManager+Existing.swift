@@ -18,7 +18,15 @@ extension DownloadManager {
             }
             try Task.checkCancellation()
             let destination = audio ? AudioWorkspace(in: directory, id: itemID).folder : directory
-            return YTDLPClient.outputArguments(in: destination, template: settings.filenameTemplate, suffix: suffix)
+            var arguments = YTDLPClient.outputArguments(
+                in: destination,
+                template: settings.filenameTemplate,
+                suffix: suffix,
+            )
+            if audio, (item.existingFilePolicy ?? settings.existingFiles) == .keepBoth {
+                arguments.append("--no-overwrites")
+            }
+            return arguments
         }
         guard let existing = existingFile(id: videoID, audio: audio, url: item.sourceURL)
         else { return try await output() }
@@ -137,10 +145,14 @@ extension DownloadManager {
         Task {
             await run?.value
             try? await Task.sleep(for: .seconds(1))
-            if let run = item.run, run.output.contains("-x"),
-               !items.contains(where: { $0.id == item.id && $0.status.isActive })
-            {
+            if let run = item.run, run.extractsAudio {
+                guard !items.contains(where: { $0.id == item.id && $0.status.isActive }) else { return }
                 AudioWorkspace(in: run.directory, id: item.id).clean()
+                if !items.contains(where: { $0.videoID == videoID && $0.status.isActive }) {
+                    for file in run.legacyAudioPartials(for: item) {
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                }
                 return
             }
             // Another card for the same video (another link to it) may be using them.

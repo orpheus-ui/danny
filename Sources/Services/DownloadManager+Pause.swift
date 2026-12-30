@@ -37,7 +37,17 @@ extension DownloadManager {
     /// files behind. Otherwise they come from the current settings, and nil means the
     /// card now waits for an answer.
     func destination(for itemID: UUID, url: URL, metadata: VideoMetadata) async throws -> DownloadRun? {
-        if let kept = items.first(where: { $0.id == itemID })?.run { return kept }
+        if let item = items.first(where: { $0.id == itemID }), var kept = item.run {
+            if kept.extractsAudio {
+                let shared = items.contains { $0.id != itemID && $0.videoID == item.videoID && $0.status.isActive }
+                try kept.stageLegacyAudio(for: item, shared: shared)
+                if kept != item.run {
+                    updateItem(itemID) { $0.run = kept }
+                    saveSoon()
+                }
+            }
+            return kept
+        }
         guard let choice = qualityChoice(for: itemID, metadata: metadata) else { return nil }
         let audio = settings.audioOutput
         let format = QualitySelection.arguments(for: choice, format: settings.format, audio: audio)
@@ -71,8 +81,9 @@ extension DownloadManager {
     /// were running when Danny quit are queued to start again.
     static func restored(_ items: [DownloadItem]) -> [DownloadItem] {
         items.map { item in
-            guard item.status.isActive, item.status != .paused else { return item }
             var item = item
+            item.run?.separateAudioArguments()
+            guard item.status.isActive, item.status != .paused else { return item }
             item.status = .queued
             item.fractionCompleted = nil
             item.speedBytesPerSecond = nil

@@ -310,3 +310,72 @@ struct PauseResumeTests {
         #expect(restored[2].status == .finished)
     }
 }
+
+extension PauseResumeTests {
+    @Test(arguments: [true, false])
+    func `audio never resumes a truncated conversion after pause or abrupt exit`(paused: Bool) throws {
+        let workspace = AudioWorkspace(in: folder, id: UUID())
+        var arguments = YTDLPClient.outputArguments(in: workspace.folder) + ["-x", "--audio-format", "mp3"]
+        _ = try AudioWorkspace.prepare(in: folder, arguments: &arguments)
+        let inputs = ["clip.webm", "other.webm.part", "other.webm.ytdl", "other.webm.part-Frag2"]
+        for name in inputs + ["clip.mp3", "clip.temp.m4a", "clip.opus", "clip.webp"] {
+            try Data([1]).write(to: workspace.folder.appendingPathComponent(name))
+        }
+        if paused { workspace.clean(keepingPartials: true) }
+        _ = try AudioWorkspace.prepare(in: folder, arguments: &arguments)
+        let files = try FileManager.default.contentsOfDirectory(atPath: workspace.folder.path)
+        #expect(files.sorted() == inputs.sorted())
+    }
+
+    @Test func `legacy audio resumes in the card workspace and moves only its own partials`() async throws {
+        let manager = manager()
+        let id = try add(manager)
+        manager.pause(id: id)
+        let output = YTDLPClient.outputArguments(in: folder, suffix: " (2)")
+        let format = ["-f", "ba/b", "-x", "--audio-format", "m4a"]
+        manager.updateItem(id) {
+            $0.title = "Clip"
+            $0.videoID = "abc"
+            $0.run = DownloadRun(directory: folder, format: format, output: output)
+        }
+        let own = "Clip [abc] (2).webm.part"
+        let others = [
+            "Clip [abc].webm.part",
+            "Other [abc] (2).webm.part",
+            "Clip [abc] (2).m4a",
+            "Clip [abc] (2).en.vtt.part",
+            "Clip [xyz] (2).webm.part",
+        ]
+        for name in others + [own] {
+            try Data([1]).write(to: folder.appendingPathComponent(name))
+        }
+        let restored = try #require(DownloadManager.restored(manager.items).first)
+        #expect(restored.run?.format == ["-f", "ba/b"])
+        manager.updateItem(id) { $0.run = restored.run }
+        manager.resume(id: id)
+        try await halfway(manager, id)
+        manager.pause(id: id)
+        let workspace = AudioWorkspace(in: folder, id: id)
+        let stored = try #require(item(manager, id)?.run)
+        let template = YTDLPClient.outputArguments(in: workspace.folder, suffix: " (2)")
+        #expect(stored.output == template + ["-x", "--audio-format", "m4a"])
+        #expect(try Data(contentsOf: workspace.folder.appendingPathComponent(own)) == Data([1]))
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(own).path))
+        #expect(others.allSatisfy { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) })
+        let history = try JSONDecoder().decode([DownloadItem].self, from: JSONEncoder().encode(manager.items))
+        #expect(DownloadManager.restored(history).first?.run == stored)
+    }
+
+    @Test func `the Keep Both policy reaches audio publication before a destination conflict exists`() async throws {
+        let manager = manager()
+        manager.settings.quality = .audioOnly
+        manager.settings.existingFiles = .keepBoth
+        let id = try add(manager)
+        try await halfway(manager, id)
+        let output = try #require(item(manager, id)?.run?.output)
+        let destination = AudioWorkspace(in: folder, id: id)
+        #expect(output.prefix(2) == YTDLPClient.outputArguments(in: destination.folder)[...])
+        #expect(output.contains("--no-overwrites"))
+        manager.pause(id: id)
+    }
+}

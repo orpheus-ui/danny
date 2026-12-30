@@ -52,6 +52,57 @@ struct YTDLPClientTests {
         #expect(try Data(contentsOf: cover) == Data([2]))
     }
 
+    @Test func `audio keeps all tracks from one page when the engine repeats a path`() async throws {
+        let folder = scratch.folder()
+        let staging = AudioWorkspace(in: folder, id: UUID()).folder
+        let binary = try fakeYTDLP("""
+        cd '\(staging.path)' || exit 1
+        for name in 'Track 1 [a]' 'Track 2 [b]'; do
+            touch "$name.mp3"
+            echo "FILE:$PWD/$name.mp3"
+            echo "FILE:$PWD/$name.mp3"
+        done
+        """)
+        let stream = try YTDLPClient().downloadStream(
+            url: #require(URL(string: "https://example.com/tracks")), into: folder, binaries: binary,
+            extraArguments: YTDLPClient.outputArguments(in: staging) + ["-x"],
+        )
+        var events: [DownloadEvent] = []
+        for try await event in stream {
+            events.append(event)
+        }
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        #expect(files == ["Track 1 [a].mp3", "Track 2 [b].mp3"])
+        #expect(events == [.outputFile(folder.appendingPathComponent("Track 2 [b].mp3").path)])
+    }
+
+    @Test(arguments: [true, false])
+    func `a late audio collision respects Keep Both or asks about the new file`(keepBoth: Bool) async throws {
+        let folder = scratch.folder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let staging = AudioWorkspace(in: folder, id: UUID()).folder
+        let existing = folder.appendingPathComponent("Track [a] (2).mp3")
+        try Data([1]).write(to: existing)
+        try Data([2]).write(to: folder.appendingPathComponent("Track [a].mp3"))
+        let binary = try fakeYTDLP("""
+        cd '\(staging.path)' || exit 1
+        touch 'Track [a] (2).mp3'
+        echo "FILE:$PWD/Track [a] (2).mp3"
+        """)
+        let stream = try YTDLPClient().downloadStream(
+            url: #require(URL(string: "https://example.com/track")), into: folder, binaries: binary,
+            extraArguments: YTDLPClient.outputArguments(in: staging) + ["-x"] + (keepBoth ? ["--no-overwrites"] : []),
+        )
+        var events: [DownloadEvent] = []
+        for try await event in stream {
+            events.append(event)
+        }
+        let next = folder.appendingPathComponent("Track [a] (3).mp3")
+        #expect(events == [keepBoth ? .outputFile(next.path) : .alreadyDownloaded(existing.path)])
+        #expect(FileManager.default.fileExists(atPath: next.path) == keepBoth)
+        #expect(try Data(contentsOf: existing) == Data([1]))
+    }
+
     @Test func `parses progress line`() throws {
         let event = try #require(YTDLPClient.parseProgressLine("@P|1048576|4194304|2.00MiB/s"))
         guard case let .progress(downloaded, total, speed, _) = event else {

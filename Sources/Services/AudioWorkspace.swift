@@ -33,34 +33,55 @@ nonisolated struct AudioWorkspace {
                 attributes: [.posixPermissions: 0o700],
             )
         }
+        try workspace.prepareForResume()
         arguments[index + 1] = folder.appendingPathComponent(template.lastPathComponent).path
         return workspace
     }
 
-    func publish(_ path: String?) throws -> String {
-        guard let path else { throw YTDLPError(message: "Danny couldn't locate the extracted audio.") }
+    /// A multi-video post can return more than one file even with --no-playlist.
+    /// Keep every distinct track, with the last file as the card's destination.
+    func publish(_ paths: [String], keepBoth: Bool) throws -> DownloadEvent {
+        var seen = Set<String>()
+        let tracks = paths.filter { seen.insert($0).inserted }
+        var last: DownloadEvent?
+        for track in tracks {
+            last = try move(track, keepBoth: keepBoth || tracks.count > 1)
+        }
+        guard let last else { throw YTDLPError(message: "Danny couldn't locate the extracted audio.") }
+        return last
+    }
+
+    private func move(_ path: String, keepBoth: Bool) throws -> DownloadEvent {
         let input = URL(fileURLWithPath: path)
-        let destination = folder.deletingLastPathComponent().appendingPathComponent(input.lastPathComponent)
+        let directory = folder.deletingLastPathComponent()
+        var destination = directory.appendingPathComponent(input.lastPathComponent)
         let attributes = try FileManager.default.attributesOfItem(atPath: path)
         guard input.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path,
               attributes[.type] as? FileAttributeType == .typeRegular
         else {
             throw YTDLPError(message: "Danny couldn't locate the extracted audio.")
         }
-        // A file can appear after the preflight check. Never replace it.
-        try FileManager.default.moveItem(at: input, to: destination)
-        return destination.path
+        // Another card may have finished after preflight. A failed exclusive
+        // move lets us retry the next suffix without touching its file.
+        let stem = input.deletingPathExtension().lastPathComponent
+            .replacingOccurrences(of: #" \(\d+\)$"#, with: "", options: .regularExpression)
+        var next = 2
+        while true {
+            do {
+                try FileManager.default.moveItem(at: input, to: destination)
+                return .outputFile(destination.path)
+            } catch CocoaError.fileWriteFileExists {
+                guard keepBoth else { return .alreadyDownloaded(destination.path) }
+                destination = directory.appendingPathComponent("\(stem) (\(next)).\(input.pathExtension)")
+                next += 1
+            }
+        }
     }
 
     func clean(keepingPartials: Bool = false) {
         let manager = FileManager.default
         if keepingPartials {
-            let files = (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-            for file in files
-                where ["webp", "jpg", "jpeg", "png", "avif", "gif"].contains(file.pathExtension.lowercased())
-            {
-                try? manager.removeItem(at: file)
-            }
+            try? prepareForResume()
         } else {
             try? manager.removeItem(at: folder)
         }

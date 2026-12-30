@@ -67,7 +67,7 @@ nonisolated enum ExistingFiles {
     /// yt-dlp sanitizes the ID field before interpolating it in the output name.
     /// Colons in timestamps become underscores. Other reserved punctuation
     /// uses lookalikes, preserving the original case of the ID.
-    private static func filenameID(_ id: String) -> String {
+    static func filenameID(_ id: String) -> String {
         let substitutions: [Unicode.Scalar: Unicode.Scalar] = [
             "\"": "＂", "*": "＊", ":": "：", "<": "＜", ">": "＞", "?": "？", "|": "｜", "/": "⧸", "\\": "⧹",
         ]

@@ -1,5 +1,31 @@
 import Foundation
 
+/// Hold final paths until the process has exited successfully.
+nonisolated struct DownloadReport {
+    var errors: [String] = []
+    var outputs: [String] = []
+    var artwork = ArtworkAttempt()
+
+    mutating func read(_ line: String, staged: Bool) -> DownloadEvent? {
+        artwork.observe(line)
+        if line.hasPrefix("FILE:") {
+            let path = String(line.dropFirst(5))
+            if !path.isEmpty { outputs.append(path) }
+            return nil
+        }
+        if let event = YTDLPClient.parseEvent(line, staged: staged) { return event }
+        if line.contains("ERROR") { errors.append(line) }
+        return nil
+    }
+
+    func finalEvent(workspace: AudioWorkspace?, arguments: [String]) throws -> DownloadEvent? {
+        if let workspace {
+            return try workspace.publish(outputs, keepBoth: arguments.contains("--no-overwrites"))
+        }
+        return outputs.last.map(DownloadEvent.outputFile)
+    }
+}
+
 // MARK: - Reading yt-dlp's output lines
 
 nonisolated extension YTDLPClient {

@@ -63,33 +63,27 @@ struct ProgressBarView: View {
             .shadow(color: D.progressRim, radius: 0, y: 1)
     }
 
+    @ViewBuilder
     private func fill(_ style: FillStyle, width: CGFloat, track: CGFloat) -> some View {
-        EasedFill(width: width, style: style)
+        let content = DottedFill(width: width, style: style)
             .opacity(Self.fillOpacity(for: item.status))
             .overlay(alignment: .leading) {
-                ProgressLight(trackWidth: track, isRunning: sweeps)
+                if sweeps { ProgressLight(trackWidth: track, isRunning: true) }
             }
-            .clipShape(Capsule())
-    }
-
-    /// The fill easing to each new width (`FillEase`), 30 frames a second at most.
-    private struct EasedFill: View {
-        let width: CGFloat
-        let style: FillStyle
-        @State private var ease = FillEase()
-
-        var body: some View {
-            TimelineView(FillEase.Schedule(frames: ease.frames)) { context in
-                DottedFill(width: ease.width(at: context.date), style: style)
-            }
-            .onChange(of: width, initial: true) { _, width in
-                ease.move(to: width, at: .now)
-            }
+        if Self.eases(item.status, visible: windowIsVisible, reduceMotion: reduceMotion) {
+            EasedFill(width: width, trackWidth: track, content: content)
+                .frame(width: width, height: D.Size.progressHeight)
+                .allowsHitTesting(false)
+        } else {
+            content.clipShape(Capsule())
         }
     }
 
-    /// The fill and its shader take the same width, so the dots are laid out for the
-    /// size drawn in every frame of an ease.
+    /// A stationary bar needs no animation, even when a completed card first appears.
+    static func eases(_ status: ItemStatus, visible: Bool, reduceMotion: Bool) -> Bool {
+        status == .downloading && visible && !reduceMotion
+    }
+
     private struct DottedFill: View {
         let width: CGFloat
         let style: FillStyle
@@ -105,8 +99,9 @@ struct ProgressBarView: View {
         }
     }
 
-    private func fillWidth(in total: CGFloat) -> CGFloat {
-        guard item.status == .downloading || item.status == .paused else { return total }
+    func fillWidth(in total: CGFloat) -> CGFloat {
+        // Merging can be followed by another postprocessor before the file is ready.
+        guard item.status == .downloading || item.status == .processing || item.status == .paused else { return total }
         // A card paused before its first byte has nothing to fill.
         guard let fraction = item.fractionCompleted else { return item.status == .paused ? 0 : total }
         let clamped = CGFloat(min(max(fraction, 0), 1))

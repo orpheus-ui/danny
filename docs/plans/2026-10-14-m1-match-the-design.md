@@ -11,12 +11,12 @@
 | Check the clipboard on activation instead of polling | done | [#36](https://github.com/orpheus-ui/danny/pull/36) |
 | Cache the list and redraw only the card that changed | done | [#60](https://github.com/orpheus-ui/danny/pull/60) |
 | Update progress once a second and cap easing at 30 fps | done | [#63](https://github.com/orpheus-ui/danny/pull/63) |
-| Snapshot all nine card states | in progress | [#81](https://github.com/orpheus-ui/danny/issues/81) |
-| Stop countdown and fill animations in hidden or covered windows | open | [#82](https://github.com/orpheus-ui/danny/issues/82) |
+| Snapshot all nine card states in CI | done | [#143](https://github.com/orpheus-ui/danny/pull/143) |
+| Stop countdown and fill animations in hidden or covered windows | done | [#82](https://github.com/orpheus-ui/danny/issues/82) |
 | Show Merging during real stream merges | done | [#83](https://github.com/orpheus-ui/danny/issues/83) |
-| Reduce idle wakeups with finished cards | open | [#84](https://github.com/orpheus-ui/danny/issues/84) |
-| Identify the source of temporary graphics memory use | open | [#85](https://github.com/orpheus-ui/danny/issues/85) |
-| Reduce CPU use while easing progress | open | [#86](https://github.com/orpheus-ui/danny/issues/86) |
+| Reduce idle wakeups with finished cards | done | [#84](https://github.com/orpheus-ui/danny/issues/84) |
+| Identify the source of temporary graphics memory use | done | [#85](https://github.com/orpheus-ui/danny/issues/85) |
+| Reduce CPU use while easing progress | done | [#86](https://github.com/orpheus-ui/danny/issues/86) |
 
 The Figma spec covers the main window `519:189` (640×487), cards under `519:190`,
 title bar `519:290` and bottom bar `519:283`. Run a debug build with `-sample-queue`
@@ -34,22 +34,23 @@ white labels of the original design.
 A `[[stitchable]]` Metal shader draws the fill and the halftone dots around the
 capsule's curve. Core Animation moves a light across all bars on a shared
 seven-second clock. The light stops when the window is hidden or Reduce Motion
-is on. The fill eases toward each new progress value.
+is on. A mask reveals the fill in even steps over the interval between
+progress reports, capped at two seconds. The bar stops at the reported
+value if a download stalls.
+
+Window visibility gates the mask and the quality countdown. The manager
+still starts the selected quality on time. Stationary cards have no animation
+timeline. System Trace attributed recurring idle work to SwiftUI layout.
+Repeated queues showed that the large temporary allocation was graphics
+memory. It dropped back to its warm baseline after the last download.
 
 ## Remaining work
 
-- **Snapshots.** Check the [nine reference cards](../../Tests/Fixtures/Cards)
-  against the design and confirm the comparisons on the macOS CI runner.
+- **Design sign-off.** Compare the [nine reference cards](../../Tests/Fixtures/Cards)
+  with the latest Figma frames and check the animated texture in a live build.
+  The macOS CI runner compares each card with its saved reference.
   [ADR-020](../decisions.md#adr-020--compare-download-cards-in-an-offscreen-macos-window)
   records the capture method and its limits.
-- **Visibility.** Pause `QualityChips` and `EasedFill` while hidden or covered.
-  Keep the automatic choice deadline in `DownloadManager` and show current
-  values when the window returns.
-- **Performance.** Measure a settled Release build both visible and hidden.
-  Compare an empty queue with six finished cards at idle, then profile Danny
-  separately from its child processes with one and three downloads. Trace the
-  roughly 110 MB of temporary graphics memory and check that memory returns to
-  baseline after each queue.
 
 ## Done when
 

@@ -3,6 +3,8 @@ import Foundation
 import Testing
 
 struct QualityTests {
+    private let scratch = TestScratch()
+
     private func video(_ id: String, _ height: Int, _ vcodec: String, size: Int64) -> FormatInfo {
         FormatInfo(formatID: id, height: height, vcodec: vcodec, acodec: "none", filesize: size)
     }
@@ -84,5 +86,37 @@ struct QualityTests {
     func `every preference but ask makes a choice`() {
         #expect(QualityPreference.allCases.filter { $0.choice == nil } == [.ask])
         #expect(QualityPreference.upTo720.choice == .video(maxHeight: 720))
+    }
+
+    @Test
+    func `the best quality starts at the deadline without a visible picker`() async throws {
+        let settings = AppSettings(defaults: scratch.defaults())
+        settings.downloadDirectory = scratch.folder()
+        settings.quality = .ask
+        settings.format = .compatible
+        // Park the card until the probe's options are supplied. No view drives the deadline.
+        settings.downloadsOnlyOnWiFi = true
+        let engine = NetworkTests.RecordingEngine()
+        let manager = DownloadManager(
+            settings: settings, client: engine,
+            binaries: YTDLPClient.Binaries(ytdlp: URL(fileURLWithPath: "/bin/sh"), ffmpegDirectory: nil),
+            persists: false, keepAwake: KeepAwakeTests.FakeKeepAwake(),
+            network: NetworkTests.FakeNetworkPath(isMetered: true),
+        )
+        try manager.add(url: #require(URL(string: "https://example.com/watch?v=abc")))
+        let id = try #require(manager.items.first?.id)
+        let metadata = VideoMetadata(id: "abc", title: "Clip", formats: youtube)
+        #expect(manager.qualityChoice(for: id, metadata: metadata, wait: 0.05) == nil)
+        #expect(manager.items.first?.status == .choosing)
+        let deadline = try #require(manager.items.first?.choiceDeadline)
+        settings.downloadsOnlyOnWiFi = false
+        for _ in 0 ..< 200 where manager.items.first?.status != .finished {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(Date.now >= deadline)
+        #expect(manager.items.first?.status == .finished)
+        #expect(manager.items.first?.quality == .video(maxHeight: 1080))
+        #expect(manager.items.first?.choiceDeadline == nil)
+        #expect(engine.arguments.withLock { $0.count } == 1)
     }
 }

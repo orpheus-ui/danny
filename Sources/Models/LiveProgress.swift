@@ -12,8 +12,8 @@ final class LiveProgress {
         var speed: Double?
     }
 
-    /// How often a card's line may change: once a second, like the Dock. Each change
-    /// eases the bar for 0.45 s (`FillEase`), so the bar rests between changes.
+    /// A card receives at most one update per second, like the Dock. The progress
+    /// mask follows this cadence without redrawing the rest of the card.
     static let interval = Duration.seconds(1)
 
     var line: Line

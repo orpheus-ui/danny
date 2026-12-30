@@ -3,6 +3,21 @@ import Testing
 
 struct CardStateTests {
     @Test
+    func `the merge keeps the last known fraction until the file finishes`() {
+        var item = DownloadItem.sample(.downloading)
+        item.fractionCompleted = 0.75
+        for status in [ItemStatus.downloading, .processing, .downloading] {
+            item.status = status
+            #expect(ProgressBarView(item: item).fillWidth(in: 400) == 300)
+        }
+        item.status = .finished
+        #expect(ProgressBarView(item: item).fillWidth(in: 400) == 400)
+        item.status = .processing
+        item.fractionCompleted = nil
+        #expect(ProgressBarView(item: item).fillWidth(in: 400) == 400)
+    }
+
+    @Test
     func `queued says so, or that it waits for Wi-Fi`() {
         let item = DownloadItem.sample(.queued)
         #expect(ProgressBarView.labelParts(for: item, waitsForWiFi: false) == ["Queued"])

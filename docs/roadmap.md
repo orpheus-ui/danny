@@ -1,8 +1,8 @@
 # Roadmap
 
 **Next release: v1.0.0. Current milestone: M1 — Match the design.**
-Finish validating [all nine card snapshots](https://github.com/orpheus-ui/danny/issues/81)
-before [pausing animations in hidden windows](https://github.com/orpheus-ui/danny/issues/82).
+Finish the [M1 design checks](plans/2026-10-14-m1-match-the-design.md)
+before starting [audio formats and metadata](https://github.com/orpheus-ui/danny/issues/87).
 
 The roadmap sets release scope and order. [GitHub milestones](https://github.com/orpheus-ui/danny/milestones)
 track individual issues and their acceptance criteria. [Plans](plans/) describe
@@ -48,12 +48,12 @@ The [M1 plan](plans/2026-10-14-m1-match-the-design.md) covers the design
 references and measurement conditions. The remaining work is tracked in
 [the M1 milestone](https://github.com/orpheus-ui/danny/milestone/1).
 
-- [ ] [#81](https://github.com/orpheus-ui/danny/issues/81) Compare rendered snapshots of every card state in CI.
-- [ ] [#82](https://github.com/orpheus-ui/danny/issues/82) Stop countdown and fill animations in hidden or covered windows.
+- [x] [#81](https://github.com/orpheus-ui/danny/issues/81) Compare rendered snapshots of every card state in CI.
+- [x] [#82](https://github.com/orpheus-ui/danny/issues/82) Stop countdown and fill animations in hidden or covered windows.
 - [x] [#83](https://github.com/orpheus-ui/danny/issues/83) Show Merging while yt-dlp combines separate streams.
-- [ ] [#84](https://github.com/orpheus-ui/danny/issues/84) Reduce idle wakeups with completed cards in the window.
-- [ ] [#85](https://github.com/orpheus-ui/danny/issues/85) Trace the temporary graphics allocation during downloads.
-- [ ] [#86](https://github.com/orpheus-ui/danny/issues/86) Profile progress easing and reduce active CPU use.
+- [x] [#84](https://github.com/orpheus-ui/danny/issues/84) Reduce idle wakeups with completed cards in the window.
+- [x] [#85](https://github.com/orpheus-ui/danny/issues/85) Trace the temporary graphics allocation during downloads.
+- [x] [#86](https://github.com/orpheus-ui/danny/issues/86) Profile progress easing and reduce active CPU use.
 
 ## M4 — Smarter downloads (v1.0)
 
@@ -92,7 +92,7 @@ The official Homebrew cask follows v1.0 once the project qualifies (ADR-011).
 ## M2 — Clean core and plugins (v2.0)
 
 - [ ] [#104](https://github.com/orpheus-ui/danny/issues/104) Extract the queue, engine and persistence into a SwiftUI-free `DannyCore` package.
-- [ ] [#105](https://github.com/orpheus-ui/danny/issues/105) Await process exit without blocking cooperative threads.
+- [ ] [#105](https://github.com/orpheus-ui/danny/issues/105) Verify asynchronous exit, cancellation and resume across concurrent yt-dlp processes.
 - [ ] [#106](https://github.com/orpheus-ui/danny/issues/106) Specify out-of-process JSON messaging over standard input and output. Model files of any type in the protocol, queue and cards (ADR-004).
 - [ ] [#107](https://github.com/orpheus-ui/danny/issues/107) Move yt-dlp and site-specific retries into the first plugin.
 - [ ] [#108](https://github.com/orpheus-ui/danny/issues/108) Add discovery, installation and permissions for plugins.

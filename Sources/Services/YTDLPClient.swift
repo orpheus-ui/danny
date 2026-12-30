@@ -254,8 +254,6 @@ nonisolated struct YTDLPClient: Sendable {
             }
         }
 
-        process.waitUntilExit()
-
         try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
             throw YTDLPError(message: Self.meaningfulError(failureLines)
@@ -293,14 +291,25 @@ nonisolated struct YTDLPClient: Sendable {
     /// reads a page, and a removed card's download would otherwise finish anyway.
     private static func running<T>(_ process: Process, _ body: () async throws -> T) async throws -> T {
         try Task.checkCancellation()
+        // EOF can arrive before exit. Install the handler before launch so even an
+        // immediately exiting child signals us, without blocking a cooperative thread.
+        let (exits, signal) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in signal.finish() }
         try process.run()
+        // Cancellation of the reader must not end this wait. A resumed download
+        // may reuse the same partial file as soon as this run returns.
+        let exited = Task { for await _ in exits {} }
         do {
-            return try await withTaskCancellationHandler(operation: body) {
+            return try await withTaskCancellationHandler {
+                let value = try await body()
+                await exited.value
+                return value
+            } onCancel: {
                 if process.isRunning { process.terminate() }
             }
         } catch {
-            // A failed read leaves no one to wait for the process.
             if process.isRunning { process.terminate() }
+            await exited.value
             throw error
         }
     }
@@ -344,7 +353,6 @@ nonisolated struct YTDLPClient: Sendable {
             }
             return await errorText
         }
-        process.waitUntilExit()
         let errorLines = errorText.split(separator: "\n").map(String.init)
         for line in errorLines where line.hasPrefix("WARNING") {
             Self.log.warning("\(line, privacy: .public)")

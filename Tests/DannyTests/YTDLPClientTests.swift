@@ -81,6 +81,8 @@ struct YTDLPClientTests {
         echo '@PP|Merger|started'
         echo 'FILE:unfinished.mp4'
         echo 'ERROR: merge failed' >&2
+        exec 1>&- 2>&-
+        sleep 0.1
         exit 1
         """)
         let stream = try YTDLPClient().downloadStream(
@@ -129,7 +131,8 @@ struct YTDLPClientTests {
 
     /// A quick Pause and Resume: the second yt-dlp starts only once the first, which
     /// takes a moment to stop, has exited, so the two never write the same files.
-    @Test func `a restarted download waits for the stopped yt-dlp to exit`() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func `a restarted download waits for the stopped yt-dlp to exit`() async throws {
         let folder = scratch.folder()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let log = folder.appendingPathComponent("runs.log")
@@ -139,28 +142,30 @@ struct YTDLPClientTests {
         echo start >> '\(log.path)'
         while :; do sleep 0.1; done
         """)
+        let resumed = try fakeYTDLP("""
+        echo start >> '\(log.path)'
+        echo 'FILE:resumed.mp4'
+        """)
         let client = YTDLPClient()
         let url = try #require(URL(string: "https://example.com/watch?v=abc"))
-        let download = { Task { for try await _ in
-                client.downloadStream(url: url, into: folder, binaries: slowToStop) {}
-        } }
         func lines() -> [String] {
             ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
         }
-        func wait(for count: Int) async throws {
-            for _ in 0 ..< 500 where lines().count < count {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+        let first = Task {
+            for try await _ in client.downloadStream(url: url, into: folder, binaries: slowToStop) {}
         }
-
-        let first = download()
-        try await wait(for: 1)
+        defer { first.cancel() }
+        for _ in 0 ..< 500 where lines().isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(lines() == ["start"])
         first.cancel()
-        let second = download()
-        try await wait(for: 3)
-        second.cancel()
-
-        #expect(Array(lines().prefix(3)) == ["start", "end", "start"])
+        var events: [DownloadEvent] = []
+        for try await event in client.downloadStream(url: url, into: folder, binaries: resumed) {
+            events.append(event)
+        }
+        #expect(lines() == ["start", "end", "start"])
+        #expect(events == [.outputFile("resumed.mp4")])
     }
 
     @Test func `a stalled version check is stopped and its process killed`() async throws {

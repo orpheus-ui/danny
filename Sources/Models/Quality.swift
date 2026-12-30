@@ -104,7 +104,12 @@ nonisolated struct FormatInfo: Decodable, Sendable {
 
 /// yt-dlp arguments and card options for a quality choice.
 nonisolated enum QualitySelection {
-    private static let compatibleVideo = "[vcodec~='^(avc1|h264|hvc1|hev1|h265)']"
+    private static let compatibleVideo = videoFilter("avc1|h264|hvc1|hev1|h265")
+
+    /// Extractors can use mixed case. Match the same prefixes as the picker.
+    private static func videoFilter(_ prefixes: String) -> String {
+        "[vcodec~='(?i)^(\(prefixes))']"
+    }
 
     static func arguments(
         for choice: QualityChoice, format: FormatPreference, audio: AudioOutput? = nil,
@@ -116,7 +121,7 @@ nonisolated enum QualitySelection {
             var choices: [String] = []
             let compatible = format == .compatible || container == .mp4
             if codec != .automatic {
-                let video = "[vcodec~='^(\(codec.prefixes.joined(separator: "|")))']\(height)"
+                let video = videoFilter(codec.prefixes.joined(separator: "|")) + height
                 if compatible {
                     choices += ["bv\(video)+ba[acodec^=mp4a]", "b\(video)[acodec^=mp4a]"]
                 }
@@ -171,12 +176,16 @@ nonisolated enum QualitySelection {
         from formats: [FormatInfo], format: FormatPreference,
         codec: VideoCodec = .automatic, container: VideoContainer = .automatic,
     ) -> [QualityOption] {
-        let allVideos = formats.filter(\.hasVideo)
+        let audio = formats.filter { $0.hasAudio && !$0.hasVideo }
+        let streams = formats.filter(\.hasVideo)
+        let hasAudio = !audio.isEmpty || streams.contains(where: \.hasAudio)
+        // Without a separate audio track, yt-dlp can only select a combined
+        // file. It also accepts silent videos when the entire source is silent.
+        let allVideos = audio.isEmpty && hasAudio ? streams.filter(\.hasAudio) : streams
         let compatible = allVideos.filter(\.isCompatibleVideo)
         let preferred = allVideos.filter { codec.matches($0.vcodec) }
         let fallback = (format == .compatible || container == .mp4) && !compatible.isEmpty ? compatible : allVideos
         let videos = preferred.isEmpty ? fallback : preferred
-        let audio = formats.filter { $0.hasAudio && !$0.hasVideo }
         let bestAudio = audio.max { ($0.size ?? 0) < ($1.size ?? 0) }
 
         var options: [QualityOption] = []
@@ -193,7 +202,7 @@ nonisolated enum QualitySelection {
         if options.isEmpty, !allVideos.isEmpty {
             options.append(QualityOption(choice: .video(maxHeight: nil), label: "Best", bytes: nil))
         }
-        if bestAudio != nil || allVideos.contains(where: \.hasAudio) {
+        if hasAudio {
             // A combined file's size includes video that extraction will discard.
             options.append(QualityOption(choice: .audio, label: "Audio", bytes: bestAudio?.size))
         }

@@ -62,7 +62,7 @@ struct QualityPresetTests {
         let choice = QualityChoice.video(maxHeight: 1080)
         let args = preferences.arguments(for: choice)
         let selector = try #require(args.dropFirst().first)
-        #expect(selector.hasPrefix("bv[vcodec~='^(vp9|vp09)'][height<=1080]+ba"))
+        #expect(selector.hasPrefix("bv[vcodec~='(?i)^(vp9|vp09)'][height<=1080]+ba"))
         let fallback = QualitySelection.arguments(for: choice, format: .compatible)
         #expect(selector.hasSuffix("/" + fallback[1]))
         #expect(args.contains("res:1080"))
@@ -84,6 +84,32 @@ struct QualityPresetTests {
         #expect(mp4 == fallback)
         let any = QualitySelection.options(from: formats, format: .highest, codec: .av1)
         #expect(any.map(\.label) == ["4K", "720p", "Audio"])
+    }
+
+    @Test func `a preferred video-only stream needs a separate audio track when a combined stream exists`() {
+        let silent = FormatInfo(formatID: "vp4k", height: 2160, vcodec: "vp9", acodec: "none")
+        let combined = FormatInfo(formatID: "clip", height: 720, vcodec: "avc1", acodec: "mp4a")
+        let audio = FormatInfo(formatID: "aac", vcodec: "none", acodec: "mp4a")
+        func labels(_ streams: [FormatInfo]) -> [String] {
+            QualitySelection.options(from: streams, format: .compatible, codec: .vp9).map(\.label)
+        }
+        #expect(labels([silent, combined]) == ["720p", "Audio"])
+        #expect(labels([silent, combined, audio]) == ["4K", "Audio"])
+        #expect(labels([silent]) == ["4K"])
+    }
+
+    @Test func `the picker and selector both accept uppercase preferred codecs`() throws {
+        let formats = [
+            FormatInfo(formatID: "chosen", height: 720, vcodec: "VP9", acodec: "opus"),
+            FormatInfo(formatID: "other", height: 1080, vcodec: "avc1", acodec: "mp4a"),
+        ]
+        let options = QualitySelection.options(from: formats, format: .compatible, codec: .vp9)
+        #expect(options.map(\.label) == ["720p", "Audio"])
+        let choice = try #require(options.first?.choice)
+        let selector = QualitySelection.arguments(for: choice, format: .compatible, codec: .vp9)[1]
+        let pattern = try #require(selector.split(separator: "'").dropFirst().first)
+        #expect("VP9".range(of: String(pattern), options: .regularExpression) != nil)
+        #expect("H264".range(of: String(pattern), options: .regularExpression) == nil)
     }
 
     @Test func `the selected preset keeps its own name even if another has the same values`() {

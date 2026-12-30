@@ -48,6 +48,7 @@ struct MenuBarList: Equatable {
     /// Active items beyond `maxActive`.
     let more: Int
     let downloading: Int
+    let merging: Int
     let paused: Int
     /// All running downloads together; nil when none reports a speed.
     let speed: Double?
@@ -61,6 +62,7 @@ struct MenuBarList: Equatable {
         more = max(0, counted.count - Self.maxActive)
         let running = items.filter { $0.status == .downloading }
         downloading = running.count
+        merging = items.count { $0.status == .processing }
         paused = items.count { $0.status == .paused }
         let total = running.reduce(0) { $0 + ($1.speedBytesPerSecond ?? 0) }
         speed = total > 0 ? total : nil
@@ -93,6 +95,7 @@ struct MenuBarList: Equatable {
         if downloading > 0 {
             return ["\(downloading) downloading", Format.speed(speed)].compactMap(\.self).joined(separator: " · ")
         }
+        if merging > 0 { return "\(merging) merging" }
         let waiting = active.count + more
         if waiting > 0 { return "\(waiting) waiting" }
         return paused > 0 ? "\(paused) paused" : "Nothing downloading"

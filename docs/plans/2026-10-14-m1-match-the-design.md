@@ -13,7 +13,7 @@
 | Update progress once a second and cap easing at 30 fps | done | [#63](https://github.com/orpheus-ui/danny/pull/63) |
 | Snapshot all nine card states | in progress | [#81](https://github.com/orpheus-ui/danny/issues/81) |
 | Stop countdown and fill animations in hidden or covered windows | open | [#82](https://github.com/orpheus-ui/danny/issues/82) |
-| Show Merging during real stream merges | open | [#83](https://github.com/orpheus-ui/danny/issues/83) |
+| Show Merging during real stream merges | done | [#83](https://github.com/orpheus-ui/danny/issues/83) |
 | Reduce idle wakeups with finished cards | open | [#84](https://github.com/orpheus-ui/danny/issues/84) |
 | Identify the source of temporary graphics memory use | open | [#85](https://github.com/orpheus-ui/danny/issues/85) |
 | Reduce CPU use while easing progress | open | [#86](https://github.com/orpheus-ui/danny/issues/86) |
@@ -42,9 +42,6 @@ is on. The fill eases toward each new progress value.
   against the design and confirm the comparisons on the macOS CI runner.
   [ADR-020](../decisions.md#adr-020--compare-download-cards-in-an-offscreen-macos-window)
   records the capture method and its limits.
-- **Live downloads.** The card can render `.processing` in previews. The engine
-  still needs to signal a real merge so the manager enters that state only
-  when streams are combined. Test success, failure and cancellation.
 - **Visibility.** Pause `QualityChips` and `EasedFill` while hidden or covered.
   Keep the automatic choice deadline in `DownloadManager` and show current
   values when the window returns.

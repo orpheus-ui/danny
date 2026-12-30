@@ -4,7 +4,10 @@ import Foundation
 
 nonisolated extension YTDLPClient {
     static func parseEvent(_ line: some StringProtocol) -> DownloadEvent? {
-        alreadyDownloadedPath(line).map(DownloadEvent.alreadyDownloaded) ?? parseProgressLine(line)
+        // Moving or remuxing a single file also runs postprocessors.
+        if line == "@PP|Merger|started" { return .merging(true) }
+        if line == "@PP|Merger|finished" { return .merging(false) }
+        return alreadyDownloadedPath(line).map(DownloadEvent.alreadyDownloaded) ?? parseProgressLine(line)
     }
 
     /// The path in yt-dlp's `[download] <path> has already been downloaded` line.

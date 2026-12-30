@@ -4,6 +4,20 @@ import Testing
 
 @MainActor
 struct FillEaseTests {
+    @Test func `the reveal stays pinned to the leading edge in either layout direction`() {
+        let ease = FillEase()
+        ease.move(to: 120, trackWidth: 600, layoutDirection: .rightToLeft)
+        #expect(ease.mask.anchorPoint.x == 1)
+        #expect(ease.mask.position.x == 120)
+        ease.move(to: 180, trackWidth: 600, layoutDirection: .rightToLeft)
+        #expect(ease.mask.position.x == 180)
+        #expect(ease.mask.animation(forKey: "width") != nil)
+        ease.move(to: 180, trackWidth: 600, layoutDirection: .leftToRight)
+        #expect(ease.mask.anchorPoint.x == 0)
+        #expect(ease.mask.position.x == 0)
+        #expect(ease.mask.animationKeys() == nil)
+    }
+
     @Test func `a resize places the fill immediately and cancels an ongoing reveal`() {
         let ease = FillEase()
         ease.move(to: 300, trackWidth: 600, at: 0)

@@ -18,7 +18,11 @@ struct EasedFill<Content: View>: NSViewRepresentable {
 
     func updateNSView(_ view: NSHostingView<Content>, context: Context) {
         view.rootView = content
-        context.coordinator.move(to: width, trackWidth: trackWidth)
+        context.coordinator.move(
+            to: width,
+            trackWidth: trackWidth,
+            layoutDirection: context.environment.layoutDirection,
+        )
     }
 
     static func dismantleNSView(_ view: NSHostingView<Content>, coordinator: FillEase) {

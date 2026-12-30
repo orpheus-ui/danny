@@ -15,22 +15,28 @@ final class FillEase {
         mask.cornerRadius = D.Size.progressHeight / 2
     }
 
-    func move(to width: CGFloat, trackWidth: CGFloat, at now: TimeInterval = CACurrentMediaTime()) {
+    func move(
+        to width: CGFloat, trackWidth: CGFloat, layoutDirection: LayoutDirection = .leftToRight,
+        at now: TimeInterval = CACurrentMediaTime(),
+    ) {
         let previous = mask.bounds.width
-        let resized = lastTrackWidth != trackWidth
-        guard resized || previous != width else { return }
+        let leading: CGFloat = layoutDirection == .rightToLeft ? 1 : 0
+        let layoutChanged = lastTrackWidth != trackWidth || mask.anchorPoint.x != leading
+        guard layoutChanged || previous != width else { return }
         lastTrackWidth = trackWidth
         let elapsed = now - (lastChange ?? now)
         lastChange = now
         let shown = mask.presentation()?.bounds.width ?? previous
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        mask.anchorPoint.x = leading
+        mask.position.x = width * leading
         mask.bounds.size = CGSize(width: width, height: D.Size.progressHeight)
         CATransaction.commit()
 
         // A resize changes geometry, even if simultaneous progress leaves the same target.
         // Snap on first placement, resize and resets (e.g. when a total becomes known).
-        guard !resized, previous > 0, width > previous, width > shown else {
+        guard !layoutChanged, previous > 0, width > previous, width > shown else {
             stop()
             return
         }

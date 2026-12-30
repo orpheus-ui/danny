@@ -52,12 +52,11 @@ do what yt-dlp does), XPC services (macOS-only tooling for contributors).
 
 ## ADR-005 — libmpv for playback
 
-**2026-09-27 · Accepted · lands in M3**
+**2026-09-27 · Superseded by [ADR-017](#adr-017--no-built-in-player-play-opens-the-users-player) on 2026-10-17**
 
-Streamed torrents are mostly MKV with HEVC/AV1 and multiple audio/subtitle
-tracks. AVPlayer can't open MKV at all. libmpv (via MPVKit) plays everything,
-renders with Metal, and costs roughly 20 MB of app size — worth it for a
-streaming feature that otherwise fails on most files.
+The original plan used libmpv (via MPVKit) for Metal playback of MKV files
+with HEVC or AV1 video and multiple audio and subtitle tracks. The current
+plan for M3 hands the local stream to the user's player.
 
 ## ADR-006 — Torrent engine as a helper process
 

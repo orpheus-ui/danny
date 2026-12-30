@@ -9,6 +9,9 @@ struct QualityChips: View {
     let onChoose: (QualityChoice) -> Void
 
     @State private var now = Date()
+    #if DEBUG
+        @Environment(\.cardSnapshot) private var snapshot
+    #endif
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -20,6 +23,9 @@ struct QualityChips: View {
         }
         .frame(height: 24)
         .task {
+            #if DEBUG
+                guard snapshot == nil else { return }
+            #endif
             // Once a second, only while the card is on screen.
             while !Task.isCancelled {
                 now = Date()
@@ -29,7 +35,10 @@ struct QualityChips: View {
     }
 
     private var secondsLeft: Int? {
-        deadline.map { max(0, Int($0.timeIntervalSince(now).rounded(.up))) }
+        #if DEBUG
+            let now = snapshot?.date ?? now
+        #endif
+        return deadline.map { max(0, Int($0.timeIntervalSince(now).rounded(.up))) }
     }
 
     private func chip(_ option: QualityOption, isDefault: Bool) -> some View {

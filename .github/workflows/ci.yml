@@ -60,3 +60,11 @@ jobs:
         run: make lint
       - name: Test
         run: make test
+      - name: Save changed card images
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: changed-cards
+          path: build/CardSnapshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7

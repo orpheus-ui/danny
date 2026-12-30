@@ -11,7 +11,7 @@
 | Check the clipboard on activation instead of polling | done | [#36](https://github.com/orpheus-ui/danny/pull/36) |
 | Cache the list and redraw only the card that changed | done | [#60](https://github.com/orpheus-ui/danny/pull/60) |
 | Update progress once a second and cap easing at 30 fps | done | [#63](https://github.com/orpheus-ui/danny/pull/63) |
-| Snapshot all nine card states | open | [#81](https://github.com/orpheus-ui/danny/issues/81) |
+| Snapshot all nine card states | in progress | [#81](https://github.com/orpheus-ui/danny/issues/81) |
 | Stop countdown and fill animations in hidden or covered windows | open | [#82](https://github.com/orpheus-ui/danny/issues/82) |
 | Show Merging during real stream merges | done | [#83](https://github.com/orpheus-ui/danny/issues/83) |
 | Reduce idle wakeups with finished cards | open | [#84](https://github.com/orpheus-ui/danny/issues/84) |
@@ -38,11 +38,10 @@ is on. The fill eases toward each new progress value.
 
 ## Remaining work
 
-- **Snapshots.** Render every `ItemStatus` at a fixed size and scale. Freeze
-  progress and countdowns, and cover long titles, missing thumbnails and
-  unknown sizes. Compare the reference images with Figma and run the image
-  comparisons in CI. Record the choice of a test-only library or
-  `ImageRenderer` with a small image comparer in an ADR.
+- **Snapshots.** Check the [nine reference cards](../../Tests/Fixtures/Cards)
+  against the design and confirm the comparisons on the macOS CI runner.
+  [ADR-020](../decisions.md#adr-020--compare-download-cards-in-an-offscreen-macos-window)
+  records the capture method and its limits.
 - **Visibility.** Pause `QualityChips` and `EasedFill` while hidden or covered.
   Keep the automatic choice deadline in `DownloadManager` and show current
   values when the window returns.

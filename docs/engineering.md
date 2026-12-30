@@ -17,7 +17,7 @@ Branches and PRs: [CONTRIBUTING.md](../CONTRIBUTING.md).
 | `make run` | build and launch the app |
 | `make format` | format all Swift code |
 | `make lint` | format check + lint, strict — what CI runs |
-| `make test` | unit tests |
+| `make test` | unit tests and card snapshots |
 | `make check` | lint + test — run before you push |
 
 ## Two rules that outrank convenience
@@ -73,11 +73,25 @@ big-bang rewrites.
 - New behavior ships with tests. A bug fix starts with a test that fails on the old code.
 - Tests leave nothing on the machine: temporary folders and settings come from
   `TestScratch`, which removes them, and nothing opens Finder or uses the Trash.
-- Pure logic (parsers, formatters, the queue) gets unit tests; UI states get
-  snapshot tests from M1.
+- Pure logic (parsers, formatters, the queue) gets unit tests. Each download
+  card state also gets a snapshot test.
 - The bundled ffmpeg has its own check: `scripts/check-ffmpeg.sh` runs the commands
   yt-dlp gives ffmpeg on the synthetic files in `Tests/Fixtures/media`, and every
   build must pass it (ADR-013). Something new asked of ffmpeg gets a case there.
+
+### Card snapshots
+
+`make test` and CI compare all download cards with the PNGs in
+`Tests/Fixtures/Cards` (ADR-020). A missing, unreadable or changed reference
+fails the test. Xcode attaches the available images to the test result.
+Find the new rendering in `build/CardSnapshots/` or CI's `changed-cards` artifact.
+
+For an intentional layout change, compare the failing states against the
+design and inspect the running app for the Metal texture and moving light.
+Copy only the reviewed PNGs into `Tests/Fixtures/Cards/`, rerun `make test`
+and include the changed references with the code. For example, to accept
+the reviewed Choosing card, run
+`cp build/CardSnapshots/choosing.png Tests/Fixtures/Cards/`.
 
 ## Keep the machine cool
 

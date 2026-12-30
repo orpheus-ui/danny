@@ -24,6 +24,9 @@ struct DownloadCardView: View {
     @Environment(DownloadManager.self) private var manager: DownloadManager?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingError = false
+    #if DEBUG
+        @Environment(\.cardSnapshot) private var snapshot
+    #endif
 
     var body: some View {
         content
@@ -76,11 +79,15 @@ struct DownloadCardView: View {
         ZStack {
             D.cardBackdrop
             if let url = item.thumbnailURL {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
+                #if DEBUG
+                    // A snapshot supplies the decoded image before the first layout pass.
+                    let thumbnail = snapshot?.thumbnail
+                #else
+                    let thumbnail: Image? = nil
+                #endif
+                AsyncImage(url: thumbnail == nil ? url : nil) { phase in
+                    if let image = thumbnail ?? phase.image {
+                        image.resizable().scaledToFill()
                     }
                 }
             }
@@ -218,6 +225,15 @@ struct DownloadCardView: View {
 }
 
 #if DEBUG
+    struct CardSnapshot {
+        let date: Date
+        let thumbnail: Image?
+    }
+
+    extension EnvironmentValues {
+        @Entry var cardSnapshot: CardSnapshot?
+    }
+
     extension DownloadCardView {
         /// A card with no-op actions, for previews and snapshot tests.
         init(preview item: DownloadItem) {

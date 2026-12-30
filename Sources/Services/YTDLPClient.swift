@@ -19,6 +19,8 @@ nonisolated struct VideoMetadata: Decodable {
     var id: String
     var title: String
     var fileExtension: String?
+    var vcodec: String?
+    var acodec: String?
     var thumbnail: String?
     var webpageURL: String?
     var width: Int?
@@ -45,6 +47,7 @@ nonisolated struct VideoMetadata: Decodable {
         case id
         case title
         case fileExtension = "ext"
+        case vcodec, acodec
         case thumbnail
         case webpageURL = "webpage_url"
         case width

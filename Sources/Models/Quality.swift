@@ -106,12 +106,23 @@ nonisolated struct FormatInfo: Decodable, Sendable {
 nonisolated enum QualitySelection {
     private static let compatibleVideo = "[vcodec~='^(avc1|h264|hvc1|hev1|h265)']"
 
-    static func arguments(for choice: QualityChoice, format: FormatPreference, audio: AudioOutput? = nil) -> [String] {
+    static func arguments(
+        for choice: QualityChoice, format: FormatPreference, audio: AudioOutput? = nil,
+        codec: VideoCodec = .automatic, container: VideoContainer = .automatic,
+    ) -> [String] {
         switch choice {
         case let .video(maxHeight):
             let height = maxHeight.map { "[height<=\($0)]" } ?? ""
             var choices: [String] = []
-            if format == .compatible {
+            let compatible = format == .compatible || container == .mp4
+            if codec != .automatic {
+                let video = "[vcodec~='^(\(codec.prefixes.joined(separator: "|")))']\(height)"
+                if compatible {
+                    choices += ["bv\(video)+ba[acodec^=mp4a]", "b\(video)[acodec^=mp4a]"]
+                }
+                choices += ["bv\(video)+ba", "b\(video)"]
+            }
+            if compatible {
                 // Compatible codecs first: a video-only stream with AAC, or one file
                 // that already has both. `bv*` could bring its own non-AAC audio.
                 choices += [
@@ -124,13 +135,18 @@ nonisolated enum QualitySelection {
             var seen = Set<String>()
             let selector = choices.filter { seen.insert($0).inserted }.joined(separator: "/")
             // MP4 when the codecs allow it, else MKV.
-            var arguments = ["-f", selector, "--merge-output-format", "mp4/mkv"]
-            if let maxHeight {
+            var arguments = ["-f", selector, "--merge-output-format", container == .mkv ? "mkv" : "mp4/mkv"]
+            if container == .mp4 {
+                let resolution = maxHeight.map { "res:\($0)" } ?? "res"
+                arguments += ["-S", "\(resolution),vext:mp4"]
+            } else if let maxHeight {
                 // When nothing is under the cap, the uncapped fallback takes the
                 // smallest height above it, not the largest.
                 arguments += ["-S", "res:\(maxHeight)"]
             }
-            if format == .compatible {
+            if container == .mkv {
+                arguments += ["--remux-video", "mkv"]
+            } else if container == .automatic, format == .compatible {
                 // A single file needs no merge, so it is remuxed to MP4 instead;
                 // WebM and MKV keep their container, since MP4 can't promise to
                 // play their codecs.
@@ -151,10 +167,15 @@ nonisolated enum QualitySelection {
     /// Options for the card, best first, ending with audio when the site has it.
     /// With `.compatible`, heights come from compatible videos only (when the site
     /// has any), so a "4K" chip never stands for a 1080p download.
-    static func options(from formats: [FormatInfo], format: FormatPreference) -> [QualityOption] {
+    static func options(
+        from formats: [FormatInfo], format: FormatPreference,
+        codec: VideoCodec = .automatic, container: VideoContainer = .automatic,
+    ) -> [QualityOption] {
         let allVideos = formats.filter(\.hasVideo)
         let compatible = allVideos.filter(\.isCompatibleVideo)
-        let videos = format == .compatible && !compatible.isEmpty ? compatible : allVideos
+        let preferred = allVideos.filter { codec.matches($0.vcodec) }
+        let fallback = (format == .compatible || container == .mp4) && !compatible.isEmpty ? compatible : allVideos
+        let videos = preferred.isEmpty ? fallback : preferred
         let audio = formats.filter { $0.hasAudio && !$0.hasVideo }
         let bestAudio = audio.max { ($0.size ?? 0) < ($1.size ?? 0) }
 

@@ -31,6 +31,9 @@ final class AppSettings {
         static let browserConsent = "browserConsentGiven"
         static let blocksAds = "blocksAds"
         static let adsAllowedSites = "adsAllowedSites"
+        static let videoCodec = "videoCodec"
+        static let videoContainer = "videoContainer"
+        static let qualityPresets = "qualityPresets"
         static let quality = "quality"
         static let format = "format"
         static let audioFormat = "audioFormat"
@@ -77,6 +80,22 @@ final class AppSettings {
 
     func blocksAds(on host: String?) -> Bool {
         blocksAds && !adsAllowedSites.contains(host?.lowercased() ?? "")
+    }
+
+    var videoCodec: VideoCodec {
+        didSet { defaults.set(videoCodec.rawValue, forKey: Key.videoCodec) }
+    }
+
+    var videoContainer: VideoContainer {
+        didSet { defaults.set(videoContainer.rawValue, forKey: Key.videoContainer) }
+    }
+
+    var qualityPresets: [String: QualityPreset] {
+        didSet {
+            if let data = try? PropertyListEncoder().encode(qualityPresets) {
+                defaults.set(data, forKey: Key.qualityPresets)
+            }
+        }
     }
 
     var quality: QualityPreference {
@@ -180,6 +199,12 @@ final class AppSettings {
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
+        videoCodec = defaults.string(forKey: Key.videoCodec).flatMap(VideoCodec.init(rawValue:)) ?? .automatic
+        videoContainer = defaults.string(forKey: Key.videoContainer)
+            .flatMap(VideoContainer.init(rawValue:)) ?? .automatic
+        qualityPresets = defaults.data(forKey: Key.qualityPresets).flatMap {
+            try? PropertyListDecoder().decode([String: QualityPreset].self, from: $0)
+        } ?? [:]
         quality = defaults.string(forKey: Key.quality).flatMap(QualityPreference.init(rawValue:)) ?? .best
         let videoFormat = defaults.string(forKey: Key.format).flatMap(FormatPreference.init(rawValue:)) ?? .compatible
         format = videoFormat

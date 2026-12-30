@@ -59,7 +59,9 @@ struct DownloadItem: Identifiable, Codable, Hashable {
     var addedAt: Date
     /// The site's id for the video, from the probe; names its files `… [id].ext`.
     var videoID: String?
-    /// The quality picked for this item; nil follows the setting.
+    /// A one-off selection in Enter URL. Older items and ordinary paste or drop follow the default.
+    var qualityOverride: QualityPreset?
+    /// The choice made on an Ask each time card.
     var quality: QualityChoice?
     /// While choosing: the options on the card, and when the default starts.
     var qualityOptions: [QualityOption]?

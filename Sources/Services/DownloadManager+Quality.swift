@@ -6,12 +6,20 @@ extension DownloadManager {
     /// The quality for this run: the card's pick, else the setting's. With "Ask each
     /// time", the card shows the options and nil comes back: the run ends, freeing
     /// its slot, and `choose` queues the item again.
-    func qualityChoice(for itemID: UUID, metadata: VideoMetadata, wait: TimeInterval = choiceWait) -> QualityChoice? {
+    func qualityChoice(
+        for itemID: UUID,
+        metadata: VideoMetadata,
+        preset: QualityPreset? = nil,
+        wait: TimeInterval = choiceWait,
+    ) -> QualityChoice? {
         guard let item = items.first(where: { $0.id == itemID }) else { return nil }
         if let picked = item.quality { return picked }
-        if let preset = settings.quality.choice { return preset }
+        let preset = preset ?? item.qualityOverride ?? settings.qualityPreset
+        if let choice = preset.quality.choice { return choice }
 
-        let options = QualitySelection.options(from: metadata.formats ?? [], format: settings.format)
+        let options = QualitySelection.options(
+            from: metadata.formats ?? [], format: preset.format, codec: preset.codec, container: preset.container,
+        )
         guard options.count > 1, let first = options.first else {
             return options.first?.choice ?? .video(maxHeight: nil)
         }

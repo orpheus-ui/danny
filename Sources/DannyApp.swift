@@ -115,6 +115,7 @@ final class AppModel {
 struct DannyCommands: Commands {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.pasteAudio) private var pasteAudio
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {}
@@ -125,6 +126,10 @@ struct DannyCommands: Commands {
                 model.pasteDownload()
             }
             .keyboardShortcut("v", modifiers: [.command, .shift])
+
+            Button("Paste as Audio…") { pasteAudio?() }
+                .keyboardShortcut("v", modifiers: [.option, .command])
+                .disabled(pasteAudio == nil)
 
             Button("Enter URL…") {
                 model.manager.pendingManualAdd = true

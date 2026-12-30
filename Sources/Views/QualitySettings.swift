@@ -7,6 +7,7 @@ struct QualitySettings: View {
         @Bindable var settings = settings
         return Form {
             Section {
+                QualityPresets()
                 Picker("Quality", selection: $settings.quality) {
                     ForEach(QualityPreference.allCases) { preference in
                         if preference == .audioOnly || preference == .ask { Divider() }
@@ -18,6 +19,13 @@ struct QualitySettings: View {
                 }
                 .pickerStyle(.radioGroup)
                 SettingsNote(formatNote)
+                DisclosureGroup("Advanced video settings") {
+                    VideoPreferences(codec: $settings.videoCodec, container: $settings.videoContainer)
+                    SettingsNote(
+                        "If the preferred codec is unavailable under the limit, Danny uses the video format setting. "
+                            + "Files unsuitable for MP4 may keep their original container.",
+                    )
+                }
             }
             AudioSettingsSection()
         }

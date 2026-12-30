@@ -60,9 +60,11 @@ nonisolated struct VideoMetadata: Decodable {
     }
 }
 
-nonisolated enum DownloadEvent: Sendable {
+nonisolated enum DownloadEvent: Equatable, Sendable {
     /// `file` is the format id being fetched; merged downloads fetch one file per format.
     case progress(downloaded: Int64, total: Int64?, speedBytesPerSecond: Double?, file: String? = nil)
+    /// True while yt-dlp's Merger is joining separate streams.
+    case merging(Bool)
     case outputFile(String)
     /// yt-dlp found the file already there and skipped the download.
     case alreadyDownloaded(String)
@@ -254,14 +256,12 @@ nonisolated struct YTDLPClient: Sendable {
 
         process.waitUntilExit()
 
-        if let outputPath {
-            onEvent(.outputFile(outputPath))
-        }
-
+        try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
             throw YTDLPError(message: Self.meaningfulError(failureLines)
                 ?? "yt-dlp exited with code \(process.terminationStatus).")
         }
+        if let outputPath { onEvent(.outputFile(outputPath)) }
     }
 
     static func downloadArguments(in directory: URL, progressTemplate: String) -> [String] {
@@ -269,6 +269,7 @@ nonisolated struct YTDLPClient: Sendable {
             "--newline", "--no-playlist", "--progress",
             "--print", "after_move:FILE:%(filepath)s",
             "--progress-template", progressTemplate,
+            "--progress-template", "postprocess:@PP|%(progress.postprocessor)s|%(progress.status)s",
             // Only speeds up fragmented streams (DASH, HLS); more than ~8 invites rate limits.
             "--concurrent-fragments", "8",
         ] + outputArguments(in: directory)

@@ -249,8 +249,6 @@ final class DownloadManager {
         }
     }
 
-    // MARK: Quality
-
     /// Fails the item with install steps when yt-dlp can't be found.
     private func engineIsInstalled(for itemID: UUID) -> Bool {
         guard !binaries.ytdlp.fileExistsAsExecutable else { return true }
@@ -289,6 +287,7 @@ final class DownloadManager {
             url: url, into: items[index].run?.directory ?? downloadDirectory(for: url), binaries: binaries,
             extraArguments: arguments + YTDLPClient.limitRateArguments(settings.speedLimit),
         ) {
+            try Task.checkCancellation()
             guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }
             switch event {
             case let .progress(downloaded, total, speed, file):
@@ -302,6 +301,10 @@ final class DownloadManager {
                     // Sorted by size, the list follows the sizes as they become known.
                     if resized, sortOrder == .size { regroup() }
                 }
+            case let .merging(active):
+                latest.speed = nil
+                live.line = latest
+                items[index].status = active ? .processing : .downloading
             case let .outputFile(path):
                 finalPath = path
             case let .alreadyDownloaded(path):

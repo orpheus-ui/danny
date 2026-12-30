@@ -50,7 +50,7 @@ references and measurement conditions. The remaining work is tracked in
 
 - [ ] [#81](https://github.com/orpheus-ui/danny/issues/81) Compare rendered snapshots of every card state in CI.
 - [ ] [#82](https://github.com/orpheus-ui/danny/issues/82) Stop countdown and fill animations in hidden or covered windows.
-- [ ] [#83](https://github.com/orpheus-ui/danny/issues/83) Drive the existing Merging visual from a real engine event.
+- [x] [#83](https://github.com/orpheus-ui/danny/issues/83) Show Merging while yt-dlp combines separate streams.
 - [ ] [#84](https://github.com/orpheus-ui/danny/issues/84) Reduce idle wakeups with completed cards in the window.
 - [ ] [#85](https://github.com/orpheus-ui/danny/issues/85) Trace the temporary graphics allocation during downloads.
 - [ ] [#86](https://github.com/orpheus-ui/danny/issues/86) Profile progress easing and reduce active CPU use.

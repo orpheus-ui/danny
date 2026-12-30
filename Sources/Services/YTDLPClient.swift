@@ -60,9 +60,11 @@ nonisolated struct VideoMetadata: Decodable {
     }
 }
 
-nonisolated enum DownloadEvent: Sendable {
+nonisolated enum DownloadEvent: Equatable, Sendable {
     /// `file` is the format id being fetched; merged downloads fetch one file per format.
     case progress(downloaded: Int64, total: Int64?, speedBytesPerSecond: Double?, file: String? = nil)
+    /// True while yt-dlp's Merger is joining separate streams.
+    case merging(Bool)
     case outputFile(String)
     /// yt-dlp found the file already there and skipped the download.
     case alreadyDownloaded(String)
@@ -252,16 +254,12 @@ nonisolated struct YTDLPClient: Sendable {
             }
         }
 
-        process.waitUntilExit()
-
-        if let outputPath {
-            onEvent(.outputFile(outputPath))
-        }
-
+        try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
             throw YTDLPError(message: Self.meaningfulError(failureLines)
                 ?? "yt-dlp exited with code \(process.terminationStatus).")
         }
+        if let outputPath { onEvent(.outputFile(outputPath)) }
     }
 
     static func downloadArguments(in directory: URL, progressTemplate: String) -> [String] {
@@ -269,6 +267,7 @@ nonisolated struct YTDLPClient: Sendable {
             "--newline", "--no-playlist", "--progress",
             "--print", "after_move:FILE:%(filepath)s",
             "--progress-template", progressTemplate,
+            "--progress-template", "postprocess:@PP|%(progress.postprocessor)s|%(progress.status)s",
             // Only speeds up fragmented streams (DASH, HLS); more than ~8 invites rate limits.
             "--concurrent-fragments", "8",
         ] + outputArguments(in: directory)
@@ -292,14 +291,25 @@ nonisolated struct YTDLPClient: Sendable {
     /// reads a page, and a removed card's download would otherwise finish anyway.
     private static func running<T>(_ process: Process, _ body: () async throws -> T) async throws -> T {
         try Task.checkCancellation()
+        // EOF can arrive before exit. Install the handler before launch so even an
+        // immediately exiting child signals us, without blocking a cooperative thread.
+        let (exits, signal) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in signal.finish() }
         try process.run()
+        // Cancellation of the reader must not end this wait. A resumed download
+        // may reuse the same partial file as soon as this run returns.
+        let exited = Task { for await _ in exits {} }
         do {
-            return try await withTaskCancellationHandler(operation: body) {
+            return try await withTaskCancellationHandler {
+                let value = try await body()
+                await exited.value
+                return value
+            } onCancel: {
                 if process.isRunning { process.terminate() }
             }
         } catch {
-            // A failed read leaves no one to wait for the process.
             if process.isRunning { process.terminate() }
+            await exited.value
             throw error
         }
     }
@@ -343,7 +353,6 @@ nonisolated struct YTDLPClient: Sendable {
             }
             return await errorText
         }
-        process.waitUntilExit()
         let errorLines = errorText.split(separator: "\n").map(String.init)
         for line in errorLines where line.hasPrefix("WARNING") {
             Self.log.warning("\(line, privacy: .public)")

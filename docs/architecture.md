@@ -40,9 +40,10 @@ Tests/DannyTests/       Swift Testing unit tests
    old file goes to the Trash, the new one is named `… [id] (2).ext`, or the card
    ends on the file already there. yt-dlp's "has already been downloaded" line
    leads to the same question when the check misses a file.
-5. `YTDLPClient.downloadStream` runs yt-dlp with a progress template and streams
-   `DownloadEvent`s (progress, output file) back to the manager, which updates the item.
-   The card can display Merging, but the engine has [no merge event yet](https://github.com/orpheus-ui/danny/issues/83).
+5. `YTDLPClient.downloadStream` sends progress and postprocessor events to the manager.
+   The card shows Merging only between yt-dlp's `Merger` start and finish events.
+   Moving or remuxing a single file leaves the card in Downloading. A successful
+   exit publishes the final output path once.
 6. Pausing stops yt-dlp and keeps the partial files; Resume queues the card and
    yt-dlp continues them. Cancelling or removing an unfinished card deletes its
    partial files (`.part`, merge parts) once yt-dlp has stopped; finished files are
@@ -79,7 +80,7 @@ The [roadmap](roadmap.md) groups milestones by release.
 
 | Release | Changes in order |
 |---|---|
-| v1.0 | Finish card tests, merge reporting and UI performance work (M1), extend the download options and macOS integrations (M4), then ship signed builds and app updates (M5). |
+| v1.0 | Finish card tests and UI performance work (M1), extend the download options and macOS integrations (M4), then ship signed builds and app updates (M5). |
 | v1.1 | A torrent helper serves the file over local HTTP with byte ranges while it downloads. Danny opens the stream in the user's player (M3, ADR-017). |
 | v2.0 | Move the queue, engines and persistence into `DannyCore`. Introduce out-of-process plugins for yt-dlp and native HTTP downloads (M2), then add opt-in AI extraction (M4). |
 

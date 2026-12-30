@@ -44,7 +44,9 @@ extension DownloadManager {
         let directory = downloadDirectory(for: url)
         guard var output = try await existingFileCheck(for: itemID, videoID: metadata.id, choice: choice, in: directory)
         else { return nil }
-        if choice == .audio { output += audio.outputArguments(sourceExtension: metadata.fileExtension) }
+        if choice == .audio {
+            output += audio.outputArguments(sourceExtension: metadata.fileExtension, thumbnail: metadata.thumbnail)
+        }
         let started = DownloadRun(directory: directory, format: format, output: output)
         updateItem(itemID) { $0.run = started }
         saveSoon()

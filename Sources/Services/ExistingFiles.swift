@@ -22,10 +22,11 @@ nonisolated enum ExistingFiles {
     /// as its temporary input. Reserve a free stem across all extensions.
     /// Keep Both always starts at " (2)", even if the old file is in a different folder.
     @concurrent static func availableSuffix(id: String, in directory: URL, keepBoth: Bool) async -> String {
-        let names = files(for: id, in: directory).map(\.lastPathComponent)
-        if !keepBoth, !names.contains(where: { $0.contains("[\(id)].") }) { return "" }
+        let names = files(for: id, in: directory).map { $0.deletingPathExtension().lastPathComponent }
+        let marker = "[\(filenameID(id))]"
+        if !keepBoth, !names.contains(where: { $0.hasSuffix(marker) }) { return "" }
         var number = 2
-        while names.contains(where: { $0.contains("[\(id)] (\(number)).") }) {
+        while names.contains(where: { $0.hasSuffix("\(marker) (\(number))") }) {
             number += 1
         }
         return " (\(number))"
@@ -60,12 +61,33 @@ nonisolated enum ExistingFiles {
     }
 
     private static func marker(_ id: String) -> String {
-        NSRegularExpression.escapedPattern(for: "[\(id)]")
+        NSRegularExpression.escapedPattern(for: "[\(filenameID(id))]")
+    }
+
+    /// yt-dlp sanitizes the ID field before interpolating it in the output name.
+    /// Colons in timestamps become underscores. Other reserved punctuation
+    /// uses lookalikes, preserving the original case of the ID.
+    private static func filenameID(_ id: String) -> String {
+        let substitutions: [Unicode.Scalar: Unicode.Scalar] = [
+            "\"": "＂", "*": "＊", ":": "：", "<": "＜", ">": "＞", "?": "？", "|": "｜", "/": "⧸", "\\": "⧹",
+        ]
+        let timestamp = id.replacingOccurrences(of: #"(?<=[0-9]):(?=[0-9])"#, with: "_", options: .regularExpression)
+        let scalars = timestamp.unicodeScalars.compactMap { scalar -> Unicode.Scalar? in
+            guard scalar == "\n" || (scalar.value >= 32 && scalar.value != 127) else { return nil }
+            return substitutions[scalar] ?? scalar
+        }
+        let name = String(String.UnicodeScalarView(scalars))
+            .replacingOccurrences(of: #"^\n[\n _-]*|[\n _-]*\n$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\n+"#, with: " ", options: .regularExpression)
+        return name.isEmpty && !id.isEmpty ? "_" : name.precomposedStringWithCanonicalMapping
     }
 
     private static func matching(_ pattern: String, in directory: URL) -> [URL] {
         let contents = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
             ?? []
-        return contents.filter { $0.lastPathComponent.range(of: pattern, options: .regularExpression) != nil }
+        return contents.filter {
+            let name = $0.lastPathComponent.precomposedStringWithCanonicalMapping
+            return name.range(of: pattern, options: .regularExpression) != nil
+        }
     }
 }

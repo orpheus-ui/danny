@@ -58,6 +58,29 @@ struct QualityTests {
     }
 
     @Test
+    func `a direct MP4 with unknown codecs offers video and audio`() throws {
+        let probe = #"{"format_id":"mp4","ext":"mp4","vcodec":null}"#
+        let stream = try JSONDecoder().decode(FormatInfo.self, from: Data(probe.utf8))
+        let options = QualitySelection.options(from: [stream], format: .compatible)
+        #expect(options.map(\.choice) == [.video(maxHeight: nil), .audio])
+        #expect(options.last?.bytes == nil)
+    }
+
+    @Test
+    func `a file extension cannot override an explicitly missing codec`() throws {
+        let probe = #"""
+        [
+            {"format_id":"silent","ext":"mp4","vcodec":"h264","acodec":"none"},
+            {"format_id":"audio","ext":"mp4","vcodec":"none","acodec":"aac"},
+            {"format_id":"images","ext":"mhtml"}
+        ]
+        """#
+        let streams = try JSONDecoder().decode([FormatInfo].self, from: Data(probe.utf8))
+        #expect(streams.map(\.hasVideo) == [true, false, false])
+        #expect(streams.map(\.hasAudio) == [false, true, false])
+    }
+
+    @Test
     func `video arguments cap the height and prefer compatible codecs`() {
         let arguments = QualitySelection.arguments(for: .video(maxHeight: 1080), format: .compatible)
         let selector = arguments[1]

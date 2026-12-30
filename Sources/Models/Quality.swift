@@ -70,6 +70,7 @@ struct QualityOption: Codable, Hashable, Identifiable, Sendable {
 /// One format the site offers, as the probe lists it.
 nonisolated struct FormatInfo: Decodable, Sendable {
     var formatID: String
+    var fileExtension: String?
     var height: Int?
     var vcodec: String?
     var acodec: String?
@@ -78,13 +79,22 @@ nonisolated struct FormatInfo: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case formatID = "format_id"
+        case fileExtension = "ext"
         case height, vcodec, acodec, filesize
         case filesizeApprox = "filesize_approx"
     }
 
     var size: Int64? { filesize ?? filesizeApprox }
-    var hasVideo: Bool { vcodec.map { $0 != "none" } ?? false }
-    var hasAudio: Bool { acodec.map { $0 != "none" } ?? false }
+    var hasVideo: Bool { vcodec.map { $0 != "none" } ?? isUnprobedVideo }
+    var hasAudio: Bool { acodec.map { $0 != "none" } ?? isUnprobedVideo }
+
+    /// The generic extractor leaves both codecs unknown on direct video links.
+    /// Offer the combined stream unless the probe identifies a missing track.
+    private var isUnprobedVideo: Bool {
+        guard vcodec == nil, acodec == nil, let fileExtension else { return false }
+        return ExistingFiles.videoExtensions.contains(fileExtension.lowercased())
+    }
+
     /// H.264 or HEVC: plays in QuickTime and on every Apple device.
     var isCompatibleVideo: Bool {
         guard let vcodec = vcodec?.lowercased() else { return false }

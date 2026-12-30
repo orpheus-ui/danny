@@ -1,3 +1,5 @@
+import Foundation
+
 /// Audio only used to follow the video compatibility setting.
 nonisolated enum AudioFormat: String, CaseIterable, Codable, Identifiable, Sendable {
     case m4a, mp3, original
@@ -36,21 +38,28 @@ nonisolated struct AudioOutput: Codable, Hashable, Sendable {
 
     /// These postprocessors only run on the downloaded file. yt-dlp copies a
     /// matching codec and applies the bitrate only when it needs to encode.
-    func outputArguments(sourceExtension: String?) -> [String] {
+    func outputArguments(sourceExtension: String?, thumbnail: String? = nil) -> [String] {
         var arguments = ["-x"]
-        // yt-dlp keeps these files as-is. Its cover processor would reject
-        // them after the audio had already downloaded successfully.
-        if format == .original, let sourceExtension,
-           ["wav", "aiff", "aif", "alac", "wma"].contains(sourceExtension.lowercased())
-        {
-            return arguments
-        }
-        if format != .original {
+        if format == .original {
+            // For unknown codecs yt-dlp defaults to MP3. Limit extraction to
+            // stream copy so an unsupported track never gets re-encoded.
+            arguments += ["--postprocessor-args", "ExtractAudio+ffmpeg_o:-c:a copy"]
+            // yt-dlp keeps these files as-is. Its cover processor would reject them.
+            if let sourceExtension, ["wav", "aiff", "aif", "alac", "wma"].contains(sourceExtension.lowercased()) {
+                return arguments
+            }
+        } else {
             arguments += ["--audio-format", format.rawValue]
             if bitrate != .automatic {
                 arguments += ["--audio-quality", "\(bitrate.rawValue)K"]
             }
         }
-        return arguments + ["--embed-thumbnail", "--embed-chapters"]
+        // Other image codecs can fail the whole download during artwork conversion.
+        if let thumbnail, let url = URL(string: thumbnail),
+           ["jpg", "jpeg", "png", "webp"].contains(url.pathExtension.lowercased())
+        {
+            arguments.append("--embed-thumbnail")
+        }
+        return arguments + ["--embed-chapters"]
     }
 }

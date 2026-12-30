@@ -15,6 +15,43 @@ struct YTDLPClientTests {
         return .init(ytdlp: binary, ffmpegDirectory: nil)
     }
 
+    @Test(arguments: [true, false])
+    func `audio stages its input and artwork and publishes only the completed file`(succeeds: Bool) async throws {
+        let folder = scratch.folder()
+        let staging = folder.appendingPathComponent(".danny-audio-\(UUID())")
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let video = folder.appendingPathComponent("Clip [a：b].mp4")
+        let cover = folder.appendingPathComponent("Clip [a：b].webp")
+        try Data([1]).write(to: video)
+        try Data([2]).write(to: cover)
+        let binary = try fakeYTDLP("""
+        cd '\(staging.path)' || exit 1
+        touch 'Clip [a：b].webp'
+        \(succeeds ? "true" : "exit 1")
+        touch 'Clip [a：b].mp3'
+        echo "FILE:$PWD/Clip [a：b].mp3"
+        """)
+        let stream = try YTDLPClient().downloadStream(
+            url: #require(URL(string: "https://example.com/clip")), into: folder, binaries: binary,
+            extraArguments: YTDLPClient.outputArguments(in: staging) + ["-x"],
+        )
+        let final = folder.appendingPathComponent("Clip [a：b].mp3")
+        var events: [DownloadEvent] = []
+        do {
+            for try await event in stream {
+                events.append(event)
+            }
+            #expect(succeeds)
+        } catch is YTDLPError {
+            #expect(!succeeds)
+        }
+        #expect(events == (succeeds ? [.outputFile(final.path)] : []))
+        #expect(FileManager.default.fileExists(atPath: final.path) == succeeds)
+        #expect(!FileManager.default.fileExists(atPath: staging.path))
+        #expect(try Data(contentsOf: video) == Data([1]))
+        #expect(try Data(contentsOf: cover) == Data([2]))
+    }
+
     @Test func `parses progress line`() throws {
         let event = try #require(YTDLPClient.parseProgressLine("@P|1048576|4194304|2.00MiB/s"))
         guard case let .progress(downloaded, total, speed, _) = event else {

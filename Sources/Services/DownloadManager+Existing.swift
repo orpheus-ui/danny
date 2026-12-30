@@ -17,7 +17,8 @@ extension DownloadManager {
                 suffix = await ExistingFiles.availableSuffix(id: videoID, in: directory, keepBoth: keepBoth)
             }
             try Task.checkCancellation()
-            return YTDLPClient.outputArguments(in: directory, template: settings.filenameTemplate, suffix: suffix)
+            let destination = audio ? AudioWorkspace(in: directory, id: itemID).folder : directory
+            return YTDLPClient.outputArguments(in: destination, template: settings.filenameTemplate, suffix: suffix)
         }
         guard let existing = existingFile(id: videoID, audio: audio, url: item.sourceURL)
         else { return try await output() }
@@ -136,6 +137,12 @@ extension DownloadManager {
         Task {
             await run?.value
             try? await Task.sleep(for: .seconds(1))
+            if let run = item.run, run.output.contains("-x"),
+               !items.contains(where: { $0.id == item.id && $0.status.isActive })
+            {
+                AudioWorkspace(in: run.directory, id: item.id).clean()
+                return
+            }
             // Another card for the same video (another link to it) may be using them.
             guard !items.contains(where: { $0.videoID == videoID && $0.status.isActive }) else { return }
             for file in folders.flatMap({ ExistingFiles.partials(id: videoID, in: $0) }) {

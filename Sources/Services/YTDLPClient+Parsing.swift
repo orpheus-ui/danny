@@ -3,11 +3,13 @@ import Foundation
 // MARK: - Reading yt-dlp's output lines
 
 nonisolated extension YTDLPClient {
-    static func parseEvent(_ line: some StringProtocol) -> DownloadEvent? {
+    static func parseEvent(_ line: some StringProtocol, staged: Bool = false) -> DownloadEvent? {
         // Moving or remuxing a single file also runs postprocessors.
         if line == "@PP|Merger|started" { return .merging(true) }
         if line == "@PP|Merger|finished" { return .merging(false) }
-        return alreadyDownloadedPath(line).map(DownloadEvent.alreadyDownloaded) ?? parseProgressLine(line)
+        // A staged input belongs to a resumed run, never to the library.
+        if !staged, let path = alreadyDownloadedPath(line) { return .alreadyDownloaded(path) }
+        return parseProgressLine(line)
     }
 
     /// The path in yt-dlp's `[download] <path> has already been downloaded` line.

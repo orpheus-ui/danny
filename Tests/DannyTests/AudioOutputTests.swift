@@ -23,7 +23,7 @@ struct AudioOutputTests {
     @Test(arguments: [AudioFormat.mp3, .m4a])
     func `only an explicit conversion bitrate requests an encoder setting`(format: AudioFormat) {
         let automatic = AudioOutput(format: format, bitrate: .automatic)
-        #expect(automatic.outputArguments(sourceExtension: nil) == [
+        #expect(automatic.outputArguments(sourceExtension: nil, thumbnail: "https://example.com/cover.jpg") == [
             "-x",
             "--audio-format",
             format.rawValue,
@@ -31,7 +31,7 @@ struct AudioOutputTests {
             "--embed-chapters",
         ])
         let output = AudioOutput(format: format, bitrate: .kbps192)
-        #expect(output.outputArguments(sourceExtension: "wav") == [
+        #expect(output.outputArguments(sourceExtension: "wav", thumbnail: "https://example.com/cover.png") == [
             "-x",
             "--audio-format",
             format.rawValue,
@@ -45,15 +45,39 @@ struct AudioOutputTests {
     @Test func `original audio ignores a saved conversion bitrate`() {
         let output = AudioOutput(format: .original, bitrate: .kbps320)
         #expect(output.selection == ["-f", "ba/b"])
-        #expect(output.outputArguments(sourceExtension: "webm") == ["-x", "--embed-thumbnail", "--embed-chapters"])
+        let arguments = output.outputArguments(sourceExtension: "webm", thumbnail: "https://example.com/cover.webp")
+        #expect(arguments == [
+            "-x", "--postprocessor-args", "ExtractAudio+ffmpeg_o:-c:a copy", "--embed-thumbnail", "--embed-chapters",
+        ])
     }
 
     @Test func `original WAV skips unsupported tags and remains a recognized audio file`() throws {
         let data = Data(#"{"id":"test","title":"Sample","ext":"WAV"}"#.utf8)
         let metadata = try JSONDecoder().decode(VideoMetadata.self, from: data)
         let output = AudioOutput(format: .original, bitrate: .automatic)
-        #expect(output.outputArguments(sourceExtension: metadata.fileExtension) == ["-x"])
+        let arguments = output.outputArguments(
+            sourceExtension: metadata.fileExtension, thumbnail: "https://example.com/cover.jpg",
+        )
+        #expect(arguments.contains("ExtractAudio+ffmpeg_o:-c:a copy"))
+        #expect(!arguments.contains("--embed-thumbnail"))
+        #expect(!arguments.contains("--embed-chapters"))
         #expect(ExistingFiles.audioExtensions.contains("wav"))
+    }
+
+    @Test(arguments: AudioFormat.allCases)
+    func `missing and unsupported artwork preserve chapters and audio processing`(format: AudioFormat) {
+        let output = AudioOutput(format: format, bitrate: .kbps128)
+        let missing = output.outputArguments(sourceExtension: "mp4")
+        #expect(!missing.contains("--embed-thumbnail"))
+        #expect(missing.contains("--embed-chapters"))
+        #expect(missing.contains("ExtractAudio+ffmpeg_o:-c:a copy") == (format == .original))
+        #expect(missing.contains("128K") == (format != .original))
+        for path in ["cover.gif", "cover.AVIF", "cover", "cover.gif?fallback=cover.jpg"] {
+            let arguments = output.outputArguments(sourceExtension: "mp4", thumbnail: "https://example.com/\(path)")
+            #expect(arguments == missing)
+        }
+        let jpeg = output.outputArguments(sourceExtension: "mp4", thumbnail: "https://example.com/art.JPEG?v=1")
+        #expect(jpeg.contains("--embed-thumbnail"))
     }
 
     /// The executable stands in for yt-dlp. It records each phase's actual
@@ -67,10 +91,18 @@ struct AudioOutputTests {
         here=$(dirname "$0")
         if [ "$1" = "-J" ]; then
             printf '%s\\n' "$@" > "$here/probe"
-            echo '{"id":"abc","title":"Clip","formats":[{"format_id":"18","vcodec":"avc1","acodec":"mp4a"}]}'
+            echo '{"id":"abc","title":"Clip","thumbnail":"https://example.com/cover.gif"}'
         else
             printf '%s\\n' "$@" > "$here/download"
-            echo "FILE:$here/Clip [abc].mp3"
+            while [ "$#" -gt 0 ]; do
+                if [ "$1" = "-o" ]; then
+                    shift
+                    dest=$(dirname "$1")
+                fi
+                shift
+            done
+            touch "$dest/Clip [abc].mp3"
+            echo "FILE:$dest/Clip [abc].mp3"
         fi
         """
         try Data(executable.utf8).write(to: script)
@@ -98,6 +130,8 @@ struct AudioOutputTests {
         #expect(!probe.contains("--embed-"))
         #expect(download.contains("-f\nba/b\n"))
         #expect(download.contains("-x\n--audio-format\nmp3\n--audio-quality\n192K\n"))
+        #expect(!download.contains("--embed-thumbnail"))
+        #expect(download.contains("--embed-chapters"))
         #expect(download.contains("--ffmpeg-location\n\(directory.path)\n"))
         #expect(download.contains("[%(id)s].%(ext)s"))
     }

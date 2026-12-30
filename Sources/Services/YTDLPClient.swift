@@ -218,6 +218,8 @@ nonisolated struct YTDLPClient: Sendable {
             arguments += ["--ffmpeg-location", ffmpeg.path]
         }
         arguments += binaries.runtimeArguments + SystemProxy.current() + extraArguments
+        let workspace = try AudioWorkspace.prepare(in: directory, arguments: &arguments)
+        defer { workspace?.clean(keepingPartials: Task.isCancelled) }
         arguments.append(url.absoluteString)
 
         let process = Process()
@@ -244,7 +246,7 @@ nonisolated struct YTDLPClient: Sendable {
                     if !path.isEmpty { outputPath = path }
                     continue
                 }
-                if let event = Self.parseEvent(line) {
+                if let event = Self.parseEvent(line, staged: workspace != nil) {
                     onEvent(event)
                 } else if line.contains("ERROR") {
                     failureLines.append(line)
@@ -261,7 +263,8 @@ nonisolated struct YTDLPClient: Sendable {
             throw YTDLPError(message: Self.meaningfulError(failureLines)
                 ?? "yt-dlp exited with code \(process.terminationStatus).")
         }
-        if let outputPath { onEvent(.outputFile(outputPath)) }
+        let finalPath = try workspace?.publish(outputPath) ?? outputPath
+        if let finalPath { onEvent(.outputFile(finalPath)) }
     }
 
     static func downloadArguments(in directory: URL, progressTemplate: String) -> [String] {

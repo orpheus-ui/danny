@@ -137,6 +137,7 @@ final class DownloadManager {
         items[index].speedBytesPerSecond = nil
         items[index].errorMessage = nil
         items[index].filePath = nil
+        items[index].rememberSubtitleTemplate()
         items[index].run = nil
         saveSoon()
         pump()

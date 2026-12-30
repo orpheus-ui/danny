@@ -5,14 +5,24 @@ nonisolated struct DownloadReport {
     var errors: [String] = []
     var outputs: [String] = []
     var completedTracks: [String] = []
-    var alreadySaved: Set<String> = []
+    private let alreadySaved: Set<String>
     var artwork = ArtworkAttempt()
+    private var writingSubtitles = false
+    private var pendingError = false
+
+    init(alreadySaved: Set<String> = []) {
+        self.alreadySaved = alreadySaved
+    }
 
     mutating func read(_ line: String, staged: Bool) -> DownloadEvent? {
+        if line == "@SUBTITLES" || line == "@MEDIA" {
+            writingSubtitles = line == "@SUBTITLES"
+            return nil
+        }
         artwork.observe(line)
         if line.hasPrefix("TRACK:") {
             let path = String(line.dropFirst(6))
-            guard !path.isEmpty, !alreadySaved.contains(path) else { return nil }
+            guard !path.isEmpty, !SubtitleTrack.isSidecar(path), !alreadySaved.contains(path) else { return nil }
             completedTracks.append(path)
             outputs.append(path)
             return nil
@@ -23,7 +33,21 @@ nonisolated struct DownloadReport {
             return nil
         }
         if let event = YTDLPClient.parseEvent(line, staged: staged) { return event }
-        if line.contains("ERROR") { errors.append(line) }
+        // Pipe.lines splits the carriage return between "ERROR: " and
+        // "[download] Got error" when yt-dlp exhausts its retries.
+        if pendingError, line.hasPrefix("[download]") {
+            errors[errors.count - 1] += " " + line
+            pendingError = false
+        } else if line.contains("ERROR") {
+            let detail = line.replacingOccurrences(of: "\r", with: " ").trimmingCharacters(in: .whitespaces)
+            pendingError = detail.hasSuffix("ERROR:")
+            let message = detail == "ERROR:" ? "Download failed." : detail
+            if writingSubtitles, !SubtitleTrack.failedToFetch(message) {
+                errors.append("Unable to download video subtitles. " + message)
+            } else {
+                errors.append(message)
+            }
+        }
         return nil
     }
 

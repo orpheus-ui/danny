@@ -39,3 +39,29 @@ extension DownloadManager {
         pump()
     }
 }
+
+extension DownloadItem {
+    mutating func rememberSubtitleTemplate() {
+        guard let run, subtitleSelection?.isEmpty == false, run.output.contains("--sub-langs"),
+              let index = run.output.lastIndex(of: "-o"), run.output.indices.contains(index + 1)
+        else {
+            subtitleRetryTemplate = nil
+            return
+        }
+        subtitleRetryTemplate = run.output[index + 1]
+    }
+}
+
+extension DownloadRun {
+    /// Subtitle flags are the last block in video output. Rebuild that block
+    /// from the current probe while preserving the saved template and codecs.
+    mutating func revalidateSubtitles(_ selection: [SubtitleTrack], in metadata: VideoMetadata) {
+        guard let start = output.firstIndex(where: { $0 == "--write-subs" || $0 == "--write-auto-subs" })
+        else { return }
+        let selected = Set(selection)
+        let tracks = SubtitleTrack.available(in: metadata).filter(selected.contains)
+        output.removeSubrange(start...)
+        if !output.contains("--no-overwrites") { output.append("--no-overwrites") }
+        output += SubtitleTrack.arguments(for: tracks)
+    }
+}

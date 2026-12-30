@@ -21,12 +21,30 @@ nonisolated enum ExistingFiles {
     /// Audio extraction can consume and delete a video or another audio format
     /// as its temporary input. Reserve a free stem across all extensions.
     /// Keep Both always starts at " (2)", even if the old file is in a different folder.
-    @concurrent static func availableSuffix(id: String, in directory: URL, keepBoth: Bool) async -> String {
+    @concurrent static func availableSuffix(
+        id: String, in directory: URL, keepBoth: Bool, subtitleLanguages: [String] = [], retryTemplate: String? = nil,
+    ) async -> String {
         let names = files(for: id, in: directory).map { $0.deletingPathExtension().lastPathComponent }
+        var captions: [String] = []
+        if !subtitleLanguages.isEmpty {
+            let languages = Set(subtitleLanguages.map { $0.lowercased() })
+            let pattern = marker(id) + #"(?: \(\d+\))?\.[^.]+\.[^.]+$"#
+            for file in matching(pattern, in: directory) where SubtitleTrack.isSidecar(file.lastPathComponent) {
+                let track = file.deletingPathExtension()
+                if languages.contains(track.pathExtension.lowercased()) {
+                    captions.append(track.deletingPathExtension().lastPathComponent)
+                }
+            }
+        }
         let marker = "[\(filenameID(id))]"
-        if !keepBoth, !names.contains(where: { $0.hasSuffix(marker) }) { return "" }
+        func reserved(_ suffix: String) -> Bool {
+            if names.contains(where: { $0.hasSuffix(marker + suffix) }) { return true }
+            if retryTemplate?.hasSuffix("[%(id)s]\(suffix).%(ext)s") == true { return false }
+            return captions.contains { $0.hasSuffix(marker + suffix) }
+        }
+        if !keepBoth, !reserved("") { return "" }
         var number = 2
-        while names.contains(where: { $0.hasSuffix("\(marker) (\(number))") }) {
+        while reserved(" (\(number))") {
             number += 1
         }
         return " (\(number))"

@@ -70,6 +70,8 @@ struct DownloadItem: Identifiable, Codable, Hashable {
     var subtitleOptions: [SubtitleTrack]?
     /// Nil until answered. An empty list means the user chose to skip subtitles.
     var subtitleSelection: [SubtitleTrack]?
+    /// Retry can reuse completed captions under this run's exact output template.
+    var subtitleRetryTemplate: String?
     /// What to do when the file is already there; nil follows the setting.
     var existingFilePolicy: ExistingFilePolicy?
     /// While `.existing`: the file found and its resolution, when known.

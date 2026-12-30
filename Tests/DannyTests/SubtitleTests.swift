@@ -90,6 +90,22 @@ struct SubtitleTests {
         #expect(manager.videoExtras(for: item.id, choice: choice, metadata: probe) == ["--embed-chapters"])
     }
 
+    @Test(arguments: [true, false])
+    func `split retry exhaustion reports the transfer and offers Skip for subtitles only`(captions: Bool) throws {
+        let (manager, item) = try parkedCard()
+        manager.updateItem(item.id) { $0.subtitleSelection = [supplied] }
+        var report = DownloadReport()
+        _ = report.read("@SUBTITLES", staged: false)
+        if !captions { _ = report.read("@MEDIA", staged: false) }
+        _ = report.read("ERROR: ", staged: false)
+        _ = report.read("[download] Got error: HTTP Error 503. Giving up after 10 retries", staged: false)
+        let message = try #require(report.errors.first)
+        #expect(message.contains("HTTP Error 503"))
+        manager.fail(itemID: item.id, message: message)
+        manager.retry(id: item.id)
+        #expect((manager.items.first?.subtitleSelection == nil) == captions)
+    }
+
     @Test func `sidecar transfers do not advance video progress or prompt about existing media`() {
         var report = DownloadReport()
         _ = report.read("FILE:Clip [abc].mp4", staged: false)
@@ -186,6 +202,8 @@ struct SubtitleTests {
         #expect(run.output.contains("--no-overwrites"))
         #expect(run.output.contains("--write-subs"))
         #expect(run.output.contains("--write-auto-subs"))
+        #expect(run.output.contains("video:@SUBTITLES"))
+        #expect(run.output.contains("before_dl:@MEDIA"))
         let languages = try #require(run.output.firstIndex(of: "--sub-langs"))
         #expect(run.output[languages + 1] == "en,fr")
         manager.pause(id: item.id)
@@ -203,5 +221,73 @@ struct SubtitleTests {
         let retried = try await destination()
         #expect(retried?.output.contains("en,fr") == true)
         #expect(retried?.output.contains("--no-overwrites") == true)
+    }
+
+    @Test func `fresh subtitles avoid previous captions but Retry can reuse its own sidecars`() async throws {
+        let (manager, item) = try parkedCard()
+        let folder = manager.settings.downloadDirectory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let old = folder.appendingPathComponent("Clip [abc].en.vtt")
+        try Data([1]).write(to: old)
+        manager.updateItem(item.id) { $0.subtitleSelection = [supplied] }
+        let probe = try metadata()
+        func destination() async throws -> DownloadRun? {
+            try await manager.destination(
+                for: item.id, url: item.sourceURL, metadata: probe, preset: manager.settings.qualityPreset,
+            )
+        }
+        let initial = try await destination()
+        let run = try #require(initial)
+        #expect(run.output[1].hasSuffix("[%(id)s] (2).%(ext)s"))
+        #expect(run.output.contains("--no-overwrites"))
+        try Data([2]).write(to: folder.appendingPathComponent("Clip [abc] (2).en.vtt"))
+        manager.fail(itemID: item.id, message: "Unable to download video data")
+        manager.retry(id: item.id)
+        let retry = try await destination()
+        #expect(retry?.output == run.output)
+        #expect(try Data(contentsOf: old) == Data([1]))
+    }
+
+    @Test func `explicit Replace refreshes subtitles once then protects them on resume`() async throws {
+        let (manager, item) = try parkedCard()
+        let folder = manager.settings.downloadDirectory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent("Clip [abc].mp4"))
+        try Data().write(to: folder.appendingPathComponent("Clip [abc].en.vtt"))
+        manager.moveToTrash = { try FileManager.default.removeItem(at: $0) }
+        manager.updateItem(item.id) {
+            $0.existingFilePolicy = .replace
+            $0.subtitleSelection = [supplied, generated]
+        }
+        let preset = manager.settings.qualityPreset
+        let started = try await manager.destination(
+            for: item.id,
+            url: item.sourceURL,
+            metadata: metadata(),
+            preset: preset,
+        )
+        let run = try #require(started)
+        #expect(run.output[1].hasSuffix("[%(id)s].%(ext)s"))
+        #expect(!run.output.contains("--no-overwrites"))
+        manager.pause(id: item.id)
+        manager.resume(id: item.id)
+        var changed = try metadata()
+        changed.subtitles = nil
+        let resumed = try await manager.destination(
+            for: item.id,
+            url: item.sourceURL,
+            metadata: changed,
+            preset: preset,
+        )
+        let output = try #require(resumed?.output)
+        #expect(resumed?.format == run.format)
+        #expect(resumed?.directory == run.directory)
+        #expect(output[1] == run.output[1])
+        #expect(output.contains("--no-overwrites"))
+        #expect(!output.contains("--write-subs"))
+        #expect(output.contains("--write-auto-subs"))
+        let index = try #require(output.firstIndex(of: "--sub-langs"))
+        #expect(output[index + 1] == "fr")
+        #expect(manager.items.first?.run?.output == output)
     }
 }

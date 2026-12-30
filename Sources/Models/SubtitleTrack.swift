@@ -44,9 +44,11 @@ nonisolated struct SubtitleTrack: Codable, Hashable, Identifiable, Sendable {
         if tracks.contains(where: { !$0.automatic }) { arguments.append("--write-subs") }
         if tracks.contains(where: \.automatic) { arguments.append("--write-auto-subs") }
         // The default subtitle template follows the video's -o, including Keep Both.
-        // Preserve finished sidecars when resuming or retrying a failed transfer.
         arguments += ["--sub-langs", tracks.map(\.language).joined(separator: ",")]
-        arguments += ["--sub-format", "vtt/srt/best", "--no-overwrites"]
+        arguments += ["--sub-format", "vtt/srt/best", "--abort-on-error"]
+        // A failed caption should stop before the video starts. These markers
+        // distinguish exhausted subtitle retries from a media transfer failure.
+        arguments += ["--print", "video:@SUBTITLES", "--print", "before_dl:@MEDIA"]
         return arguments
     }
 }

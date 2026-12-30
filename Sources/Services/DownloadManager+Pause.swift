@@ -48,10 +48,12 @@ extension DownloadManager {
                 let source = LegacyAudioSource(item, metadata: metadata)
                 try await kept.stageLegacyAudio(for: source, shared: shared)
                 try Task.checkCancellation()
-                if kept != item.run {
-                    updateItem(itemID) { $0.run = kept }
-                    saveSoon()
-                }
+            } else if let selection = item.subtitleSelection {
+                kept.revalidateSubtitles(selection, in: metadata)
+            }
+            if kept != item.run {
+                updateItem(itemID) { $0.run = kept }
+                saveSoon()
             }
             return kept
         }
@@ -59,8 +61,9 @@ extension DownloadManager {
               let extras = videoExtras(for: itemID, choice: choice, metadata: metadata) else { return nil }
         let format = preset.arguments(for: choice)
         let directory = downloadDirectory(for: url)
-        guard var output = try await existingFileCheck(for: itemID, videoID: metadata.id, choice: choice, in: directory)
-        else { return nil }
+        guard var output = try await existingFileCheck(
+            for: itemID, videoID: metadata.id, choice: choice, in: directory, subtitles: extras.contains("--sub-langs"),
+        ) else { return nil }
         if choice == .audio {
             output += preset.audio.outputArguments(
                 sourceExtension: metadata.fileExtension, thumbnail: metadata.thumbnail,

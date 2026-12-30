@@ -67,7 +67,7 @@ struct ProgressBarView: View {
         Group {
             // Removing the timeline also drops its old width. On return, the first width
             // is the latest progress and only subsequent changes ease.
-            if windowIsVisible {
+            if Self.eases(item.status, visible: windowIsVisible, reduceMotion: reduceMotion) {
                 EasedFill(width: width, style: style)
             } else {
                 DottedFill(width: width, style: style)
@@ -75,9 +75,14 @@ struct ProgressBarView: View {
         }
         .opacity(Self.fillOpacity(for: item.status))
         .overlay(alignment: .leading) {
-            ProgressLight(trackWidth: track, isRunning: sweeps)
+            if sweeps { ProgressLight(trackWidth: track, isRunning: true) }
         }
         .clipShape(Capsule())
+    }
+
+    /// A stationary bar has no timeline, including when a completed card first appears.
+    static func eases(_ status: ItemStatus, visible: Bool, reduceMotion: Bool) -> Bool {
+        status == .downloading && visible && !reduceMotion
     }
 
     /// The fill easing to each new width (`FillEase`), 30 frames a second at most.

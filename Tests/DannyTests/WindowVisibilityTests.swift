@@ -4,6 +4,13 @@ import Testing
 
 @MainActor
 struct WindowVisibilityTests {
+    @Test(arguments: ItemStatus.allCases)
+    func `only visible downloads animate their fill`(status: ItemStatus) {
+        #expect(ProgressBarView.eases(status, visible: true, reduceMotion: false) == (status == .downloading))
+        #expect(!ProgressBarView.eases(status, visible: false, reduceMotion: false))
+        #expect(!ProgressBarView.eases(status, visible: true, reduceMotion: true))
+    }
+
     @Test func `a window that starts offscreen does not start card animations`() {
         let window = NSWindow(
             contentRect: CGRect(x: 0, y: 0, width: 100, height: 100),

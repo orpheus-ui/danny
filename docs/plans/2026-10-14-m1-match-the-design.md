@@ -1,60 +1,70 @@
 # M1 — Match the design
 
-| Task | Status | PR |
+| Task | Status | PR or issue |
 |---|---|---|
-| tokens — Figma colors, gradients, radii and type into `D` | done | orpheus-ui/danny#8 |
-| snapshots — snapshot tests for every card state | not started | — |
-| progress-bar — Metal shader dots, passing light, eased progress | done | orpheus-ui/danny#9 |
-| card — full-bleed thumbnail, scrim, title/meta/actions | done | orpheus-ui/danny#69 |
-| bars — title bar and bottom bar | done | orpheus-ui/danny#11, orpheus-ui/danny#13 |
-| search — one field that finds and adds, scope chips | done | orpheus-ui/danny#12 |
-| states — Queued, Fetching, Merging, Paused, Failed, empty list | done | orpheus-ui/danny#69 |
-| debt — clipboard timer, list re-renders, `visibleItems` cache | not started | — |
+| Bring Figma colors, gradients, radii and type into `D` | done | [#8](https://github.com/orpheus-ui/danny/pull/8) |
+| Draw the progress bar with Metal dots and a passing light | done | [#9](https://github.com/orpheus-ui/danny/pull/9) |
+| Match the card thumbnail, scrim, title, metadata and actions to Figma | done | [#69](https://github.com/orpheus-ui/danny/pull/69) |
+| Match the title bar and bottom bar to Figma | done | [#11](https://github.com/orpheus-ui/danny/pull/11), [#13](https://github.com/orpheus-ui/danny/pull/13) |
+| Use one field for scoped search and adding links | done | [#12](https://github.com/orpheus-ui/danny/pull/12) |
+| Render Queued, Fetching, Merging, Paused, Failed and the empty list | done | [#69](https://github.com/orpheus-ui/danny/pull/69) |
+| Check the clipboard on activation instead of polling | done | [#36](https://github.com/orpheus-ui/danny/pull/36) |
+| Cache the list and redraw only the card that changed | done | [#60](https://github.com/orpheus-ui/danny/pull/60) |
+| Update progress once a second and cap easing at 30 fps | done | [#63](https://github.com/orpheus-ui/danny/pull/63) |
+| Snapshot all nine card states | open | [#81](https://github.com/orpheus-ui/danny/issues/81) |
+| Stop countdown and fill animations in hidden or covered windows | open | [#82](https://github.com/orpheus-ui/danny/issues/82) |
+| Show Merging during real stream merges | open | [#83](https://github.com/orpheus-ui/danny/issues/83) |
+| Reduce idle wakeups with finished cards | open | [#84](https://github.com/orpheus-ui/danny/issues/84) |
+| Identify the source of temporary graphics memory use | open | [#85](https://github.com/orpheus-ui/danny/issues/85) |
+| Reduce CPU use while easing progress | open | [#86](https://github.com/orpheus-ui/danny/issues/86) |
 
-The Figma file is the spec: main window `519:189` (640×487), cards under `519:190`,
-title bar `519:290`, bottom bar `519:283`. Run a debug build with `-sample-queue`
+The Figma spec covers the main window `519:189` (640×487), cards under `519:190`,
+title bar `519:290` and bottom bar `519:283`. Run a debug build with `-sample-queue`
 to see one card per state. Each UI task compares the build with its
 frame before the PR opens, and the PR shows before/after screenshots.
 
-## Order and why
+## Design
 
-1. **tokens** first, so every later PR uses `D` instead of literals. Values come
-   from the Figma variables and styles; anything Figma has no variable for is
-   named after its role (`D.cardScrim`, not `D.black92`). No visual change beyond
-   values that were already wrong.
-2. **snapshots** next, so the redesign has a baseline to diff against. One
-   reference image per `ItemStatus` × representative content (long title, no
-   thumbnail, unknown size), rendered at a fixed size and scale so CI and laptops
-   agree. Test-only dependency; the choice (a library or `ImageRenderer` plus a
-   small comparer) is recorded as an ADR in the same PR.
-3. **progress-bar** — the most visible piece and the riskiest for resource use:
-   - Fill and halftone dot texture drawn by a `[[stitchable]]` Metal shader,
-     static between progress updates; the dots wrap the capsule's curve.
-   - A light passes through the dots, moved by Core Animation outside the app:
-     one pass every 7 s on a shared clock, so it crosses all bars together;
-     stopped while the window is hidden or Reduce Motion is on.
-   - Progress eases toward each new value instead of jumping per yt-dlp line.
-   - Replaces the 20 fps `TimelineView` of `ProcessingCapsule`. Measured with
-     `/perf-check` before and after.
-4. **card**, then **bars** — layout, type and actions per Figma. The bars bring
-   the title's Space Grotesk (SIL Open Font License, bundled) and the gradient
-   backgrounds Figma draws as images.
-5. **states** — the frames Figma doesn't have yet are drawn in the same language
-   (glass, purple accent, halftone, bold white labels), reviewed as images, and
-   added to the Figma file once approved, so Figma stays the one spec. Then
-   they're built. Paused is built with pausing itself (M1.5 pause-resume).
-6. **debt** — the resource items in `backlog.md` that touch the UI. The list
-   re-render fix may come earlier if the progress bar work needs it.
+The tokens in `D` come from Figma variables and styles. Values without a Figma
+variable take their name from their role, such as `D.cardScrim`. The bars use
+the bundled Space Grotesk title font (SIL Open Font License) and gradient
+backgrounds. The card states share the glass, purple accent, halftone and bold
+white labels of the original design.
+
+A `[[stitchable]]` Metal shader draws the fill and the halftone dots around the
+capsule's curve. Core Animation moves a light across all bars on a shared
+seven-second clock. The light stops when the window is hidden or Reduce Motion
+is on. The fill eases toward each new progress value.
+
+## Remaining work
+
+- **Snapshots.** Render every `ItemStatus` at a fixed size and scale. Freeze
+  progress and countdowns, and cover long titles, missing thumbnails and
+  unknown sizes. Compare the reference images with Figma and run the image
+  comparisons in CI. Record the choice of a test-only library or
+  `ImageRenderer` with a small image comparer in an ADR.
+- **Live downloads.** The card can render `.processing` in previews. The engine
+  still needs to signal a real merge so the manager enters that state only
+  when streams are combined. Test success, failure and cancellation.
+- **Visibility.** Pause `QualityChips` and `EasedFill` while hidden or covered.
+  Keep the automatic choice deadline in `DownloadManager` and show current
+  values when the window returns.
+- **Performance.** Measure a settled Release build both visible and hidden.
+  Compare an empty queue with six finished cards at idle, then profile Danny
+  separately from its child processes with one and three downloads. Trace the
+  roughly 110 MB of temporary graphics memory and check that memory returns to
+  baseline after each queue.
 
 ## Done when
 
 - Every card state has a snapshot test, and each matches its Figma frame
   (including the frames added for states the design didn't have).
-- Idle Danny uses 0% CPU and the progress bar stays within the budget in
-  `engineering.md` (ADR-008).
-- The backlog's UI resource items are closed.
+- Real merges show Merging and single-stream downloads skip it.
+- Danny uses about 0% CPU and wakes less than once a second at idle, including
+  with finished cards. Active downloads stay in the low single digits for CPU
+  use ([engineering.md](../engineering.md), ADR-008).
 
 ## Open
 
-- The chevron next to the window title in Figma: what it switches is undecided,
-  so it isn't built until it is.
+- The [title-bar chevron](https://github.com/orpheus-ui/danny/issues/141) remains
+  on hold until its function is defined.

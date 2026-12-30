@@ -3,7 +3,7 @@
 How the pieces fit today, and where they are heading. Why they're shaped this
 way: [decisions.md](decisions.md).
 
-## Today (M0)
+## Today
 
 One SwiftUI app target, generated from `project.yml` by XcodeGen.
 
@@ -42,6 +42,7 @@ Tests/DannyTests/       Swift Testing unit tests
    leads to the same question when the check misses a file.
 5. `YTDLPClient.downloadStream` runs yt-dlp with a progress template and streams
    `DownloadEvent`s (progress, output file) back to the manager, which updates the item.
+   The card can display Merging, but the engine has [no merge event yet](https://github.com/orpheus-ui/danny/issues/83).
 6. Pausing stops yt-dlp and keeps the partial files; Resume queues the card and
    yt-dlp continues them. Cancelling or removing an unfinished card deletes its
    partial files (`.part`, merge parts) once yt-dlp has stopped; finished files are
@@ -74,11 +75,13 @@ link needs a sign-in (age-restricted, members-only, private).
 
 ## Where it's heading
 
-| Milestone | Change |
+The [roadmap](roadmap.md) groups milestones by release.
+
+| Release | Changes in order |
 |---|---|
-| M1 | A shader-drawn progress bar and a card that match the Figma design; UI state tests |
-| M2 | `DannyCore` Swift package (queue, engine, persistence — no SwiftUI) and an out-of-process **plugin protocol**; yt-dlp becomes the first plugin |
-| M3 | Torrents through a helper process, streamed while downloading, played with libmpv |
+| v1.0 | Finish card tests, merge reporting and UI performance work (M1), extend the download options and macOS integrations (M4), then ship signed builds and app updates (M5). |
+| v1.1 | A torrent helper serves the file over local HTTP with byte ranges while it downloads. Danny opens the stream in the user's player (M3, ADR-017). |
+| v2.0 | Move the queue, engines and persistence into `DannyCore`. Introduce out-of-process plugins for yt-dlp and native HTTP downloads (M2), then add opt-in AI extraction (M4). |
 
 Target shape after M2:
 

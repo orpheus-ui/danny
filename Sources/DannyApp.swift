@@ -127,7 +127,7 @@ struct DannyCommands: Commands {
             }
             .keyboardShortcut("v", modifiers: [.command, .shift])
 
-            Button("Paste as Audio…") { pasteAudio?() }
+            Button("Paste as Audio…") { pasteAudio?.wrappedValue.toggle() }
                 .keyboardShortcut("v", modifiers: [.option, .command])
                 .disabled(pasteAudio == nil)
 

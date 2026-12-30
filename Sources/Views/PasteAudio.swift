@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension FocusedValues {
-    @Entry var pasteAudio: (() -> Void)?
+    @Entry var pasteAudio: Binding<Bool>?
 }
 
 /// Capture the link and settings once. A later copy or a change in Settings

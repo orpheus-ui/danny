@@ -12,6 +12,7 @@ struct MainWindow: View {
     @State private var showConsentAlert = false
     @State private var pendingSnifferURL: URL?
     @State private var manualURL = ""
+    @State private var audioPasteRequested = false
     @State private var audioPaste: AudioPaste?
     @State private var invalidAudioLink = false
     @State private var isSearching = false
@@ -30,6 +31,7 @@ struct MainWindow: View {
         .ignoresSafeArea()
         .trackingWindowVisibility()
         .focusedSceneValue(\.pasteAudio, audioShortcut)
+        .onChange(of: audioPasteRequested) { pasteAsAudio() }
         .sheet(item: $audioPaste) { PasteAudioSheet(request: $0) }
         .alert("No web link on the clipboard", isPresented: $invalidAudioLink) {
             Button("OK", role: .cancel) {}
@@ -270,9 +272,9 @@ struct MainWindow: View {
 
     /// Only the front download window owns the shortcut. Leave it to the
     /// text editor while typing, and keep it out of sheets and Quick Look.
-    private var audioShortcut: (() -> Void)? {
+    private var audioShortcut: Binding<Bool>? {
         guard canPasteAudio, !isSearching || listFocused else { return nil }
-        return pasteAsAudio
+        return $audioPasteRequested
     }
 
     private var canPasteAudio: Bool {

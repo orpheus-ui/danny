@@ -145,7 +145,9 @@ nonisolated struct YTDLPClient: Sendable {
     func downloadStream(
         url: URL, into directory: URL, binaries: Binaries, extraArguments: [String] = [],
     ) -> AsyncThrowingStream<DownloadEvent, Error> {
-        let key = directory.path + "\n" + url.absoluteString
+        let section = extraArguments.lastIndex(of: "--download-sections")
+            .flatMap { extraArguments.dropFirst($0 + 1).first }
+        let key = directory.path + "\n" + url.absoluteString + (section.map { "\n" + $0 } ?? "")
         return AsyncThrowingStream { continuation in
             let task = Self.lastRuns.withLock { runs in
                 let previous = runs[key]
@@ -194,6 +196,7 @@ nonisolated struct YTDLPClient: Sendable {
             in: directory, progressTemplate: progressTemplate,
             extraArguments: ffmpeg + binaries.runtimeArguments + SystemProxy.current() + extraArguments,
         )
+        try ClipRange.checkTransport(arguments)
         let workspace = try AudioWorkspace.prepare(in: directory, arguments: &arguments)
         defer { workspace?.clean(keepingPartials: Task.isCancelled) }
         arguments.append(url.absoluteString)
@@ -207,10 +210,6 @@ nonisolated struct YTDLPClient: Sendable {
         process.standardOutput = stdout
         process.standardError = stdout
         process.standardInput = FileHandle.nullDevice
-
-        defer {
-            if process.isRunning { process.terminate() }
-        }
 
         var report = DownloadReport(alreadySaved: alreadySaved)
 
@@ -276,38 +275,59 @@ nonisolated struct YTDLPClient: Sendable {
 
     /// Where a download goes: `<name by template> [<id>]<suffix>.<ext>`. Extra arguments
     /// repeat it with the chosen template or a suffix, as in " (2)": yt-dlp takes the last `-o`.
-    static func outputArguments(in directory: URL, template: FilenameTemplate = .title, suffix: String = "")
+    static func outputArguments(
+        in directory: URL,
+        template: FilenameTemplate = .title,
+        suffix: String = "",
+        clip: ClipRange? = nil,
+    )
         -> [String]
     {
-        ["-o", directory.appendingPathComponent("\(template.ytdlp)\(suffix).%(ext)s", isDirectory: false).path]
+        let stem = template.ytdlp.replacingOccurrences(of: "%(id)s]", with: "%(id)s" + (clip?.fileSuffix ?? "") + "]")
+        return ["-o", directory.appendingPathComponent("\(stem)\(suffix).%(ext)s", isDirectory: false).path]
     }
 
     /// Launches `process` and runs `body` while it lives. Cancelling terminates it at
     /// once, not at its next line: yt-dlp can stay quiet for half a minute while it
     /// reads a page, and a removed card's download would otherwise finish anyway.
-    private static func running<T>(_ process: Process, _ body: () async throws -> T) async throws -> T {
+    private static func running<T>(
+        _ process: Process, timeout: Duration? = nil, _ body: () async throws -> T,
+    ) async throws -> T {
         try Task.checkCancellation()
         // EOF can arrive before exit. Install the handler before launch so even an
         // immediately exiting child signals us, without blocking a cooperative thread.
         let (exits, signal) = AsyncStream<Void>.makeStream()
         process.terminationHandler = { _ in signal.finish() }
         try process.run()
+        let stopper = DownloadProcessStopper(process)
+        let watchdog = timeout.map { timeout in
+            Task {
+                try await Task.sleep(for: timeout)
+                stopper.stop(grace: .seconds(2))
+            }
+        }
         // Cancellation of the reader must not end this wait. A resumed download
         // may reuse the same partial file as soon as this run returns.
         let exited = Task { for await _ in exits {} }
+        let outcome: Result<T, Error>
         do {
-            return try await withTaskCancellationHandler {
+            let value = try await withTaskCancellationHandler {
                 let value = try await body()
                 await exited.value
                 return value
             } onCancel: {
-                if process.isRunning { process.terminate() }
+                stopper.stop()
             }
+            outcome = .success(value)
         } catch {
-            if process.isRunning { process.terminate() }
+            stopper.stop()
             await exited.value
-            throw error
+            outcome = .failure(error)
         }
+        watchdog?.cancel()
+        _ = await watchdog?.result
+        await stopper.waitForCleanup()
+        return try outcome.get()
     }
 
     private static func meaningfulError(_ lines: [String], arguments: [String] = []) -> String? {
@@ -333,21 +353,9 @@ nonisolated struct YTDLPClient: Sendable {
         process.standardOutput = pipe
         process.standardError = errors
 
-        // A run past `timeout` is stopped, and killed if it ignores that, so a stalled
-        // yt-dlp neither holds its caller nor outlives it.
-        let watchdog = timeout.map { timeout in
-            Task {
-                try await Task.sleep(for: timeout)
-                if process.isRunning { process.terminate() }
-                try await Task.sleep(for: .seconds(2))
-                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            }
-        }
-        defer { watchdog?.cancel() }
-
         // Read stderr alongside stdout, so neither pipe fills and stalls yt-dlp.
         var output = ""
-        let errorText = try await Self.running(process) {
+        let errorText = try await Self.running(process, timeout: timeout) {
             async let errorText = errors.text()
             for await line in pipe.lines {
                 output += line + "\n"

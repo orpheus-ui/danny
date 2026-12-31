@@ -3,11 +3,13 @@ import Foundation
 /// One file of a merged download, as the probe lists it.
 nonisolated struct RequestedFormat: Decodable {
     var formatID: String
+    var mediaURL: String?
     var filesize: Int64?
     var filesizeApprox: Int64?
 
     enum CodingKeys: String, CodingKey {
         case formatID = "format_id"
+        case mediaURL = "url"
         case filesize
         case filesizeApprox = "filesize_approx"
     }
@@ -25,6 +27,8 @@ nonisolated struct VideoMetadata: Decodable {
     var width: Int?
     var height: Int?
     var duration: Double?
+    var isLive: Bool?
+    var mediaURL: String?
     var filesizeApprox: Int64?
     var extractor: String?
     /// The files a merged download fetches, such as video then audio.
@@ -56,6 +60,8 @@ nonisolated struct VideoMetadata: Decodable {
         case width
         case height
         case duration
+        case isLive = "is_live"
+        case mediaURL = "url"
         case filesizeApprox = "filesize_approx"
         case extractor
         case requestedFormats = "requested_formats"
@@ -91,6 +97,8 @@ nonisolated extension VideoMetadata {
             width: fields.decodeIfPresent(Int.self, forKey: .width),
             height: fields.decodeIfPresent(Int.self, forKey: .height),
             duration: fields.decodeIfPresent(Double.self, forKey: .duration),
+            isLive: fields.decodeIfPresent(Bool.self, forKey: .isLive),
+            mediaURL: fields.decodeIfPresent(String.self, forKey: .mediaURL),
             filesizeApprox: fields.decodeIfPresent(Int64.self, forKey: .filesizeApprox),
             extractor: fields.decodeIfPresent(String.self, forKey: .extractor),
             requestedFormats: fields.decodeIfPresent([RequestedFormat].self, forKey: .requestedFormats),

@@ -29,6 +29,16 @@ struct CardSnapshotTests {
         try compare(render(card, thumbnail: nil), named: "collection")
     }
 
+    @Test
+    func `clip card displays the selected range`() throws {
+        let url = try #require(URL(string: "https://example.com/workshop"))
+        var item = DownloadItem(url: url)
+        item.title = "Film photography workshop"
+        item.status = .queued
+        item.clip = try #require(ClipRange(start: "12.5", end: "1:05"))
+        try compare(render(DownloadCardView(preview: item), thumbnail: nil), named: "clip")
+    }
+
     private func compare(_ actual: CGImage, named state: String) throws {
         let name = "\(state).png"
         let reference = Self.root.appendingPathComponent("Tests/Fixtures/Cards/\(name)")

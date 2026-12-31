@@ -89,6 +89,9 @@ big-bang rewrites.
   build must pass it (ADR-013). Something new asked of ffmpeg gets a case there.
 - `scripts/check-sponsorblock.py Resources/bin` checks overlapping cuts, chapter
   timing, caption files and lookup failures using a local server and synthetic media.
+- `scripts/check-clips.py Resources/bin` tests byte ranges on synthetic media
+  over loopback HTTP. It checks duration and transfer size for combined and
+  separate streams, embedded chapters, rejected seeks, invalid ranges and cancellation.
 
 ### Card snapshots
 

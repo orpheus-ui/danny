@@ -70,14 +70,16 @@ struct DownloadItem: Identifiable, Codable, Hashable {
     /// The post may change while this process waits for a sibling to finish.
     /// Quote the ID as a literal and escape yt-dlp's filter separator.
     var playlistDownloadArguments: [String] {
-        guard playlistIndex != nil, let collectionEntryID else { return [] }
-        let literal = collectionEntryID.replacingOccurrences(of: "&", with: "\\&")
+        let expected = clip == nil ? (playlistIndex == nil ? nil : collectionEntryID) : videoID
+        guard let expected else { return [] }
+        let literal = expected.replacingOccurrences(of: "&", with: "\\&")
             .replacingOccurrences(of: "'", with: "\\'")
         return playlistArguments + ["--match-filters", "id = '\(literal)'"]
     }
 
     /// A one-off selection in Enter URL. Older items and ordinary paste or drop follow the default.
     var qualityOverride: QualityPreset?
+    var clip: ClipRange?
     /// The choice made on an Ask each time card.
     var quality: QualityChoice?
     /// While choosing: the options on the card, and when the default starts.

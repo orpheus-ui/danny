@@ -58,8 +58,8 @@ struct MainWindow: View {
             """)
         }
         .sheet(isPresented: $manager.pendingManualAdd) {
-            AddURLSheet(url: $manualURL) { url, preset in
-                _ = manager.add(url: url, qualityOverride: preset)
+            AddURLSheet(url: $manualURL) { url, preset, clip in
+                _ = manager.add(url: url, qualityOverride: preset, clip: clip)
                 manualURL = ""
             }
         }

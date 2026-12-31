@@ -57,7 +57,9 @@ extension DownloadManager {
         metadata: VideoMetadata,
         preset: QualityPreset,
     ) async throws -> DownloadRun? {
+        let clip = items.first { $0.id == itemID }?.clip
         if let item = items.first(where: { $0.id == itemID }), var kept = item.run {
+            if clip != nil { try await validateClipStreams(metadata) }
             if kept.extractsAudio {
                 let shared = items.contains { $0.id != itemID && $0.videoID == item.videoID && $0.status.isActive }
                 let source = LegacyAudioSource(item, metadata: metadata)
@@ -74,10 +76,13 @@ extension DownloadManager {
         }
         guard let choice = qualityChoice(for: itemID, metadata: metadata, preset: preset),
               let extras = videoExtras(for: itemID, choice: choice, metadata: metadata) else { return nil }
-        let format = preset.arguments(for: choice)
+        if clip != nil { try await validateClipStreams(metadata) }
+        let selection = preset.arguments(for: choice)
+        let format = clip?.selection(selection) ?? selection
         let directory = downloadDirectory(for: url)
         guard var output = try await existingFileCheck(
-            for: itemID, videoID: metadata.id, choice: choice, in: directory, subtitles: extras.contains("--sub-langs"),
+            for: itemID, videoID: metadata.id + (clip?.fileSuffix ?? ""),
+            choice: choice, in: directory, subtitles: extras.contains("--sub-langs"),
         ) else { return nil }
         if choice == .audio {
             output += preset.audio.outputArguments(
@@ -86,6 +91,7 @@ extension DownloadManager {
         } else {
             output += preset.videoOutputArguments(for: metadata) + extras
         }
+        if clip != nil { output.removeAll { $0 == "--embed-chapters" } }
         let started = DownloadRun(directory: directory, format: format, output: output)
         updateItem(itemID) { $0.run = started }
         saveSoon()
@@ -94,8 +100,10 @@ extension DownloadManager {
 
     private func hold(_ id: UUID) {
         guard items.contains(where: { $0.id == id && $0.status.canPause }) else { return }
-        stopRun(id)
+        let run = stopRun(id)
+        if let item = items.first(where: { $0.id == id }), item.clip != nil { removePartials(of: item, after: run) }
         updateItem(id) {
+            if $0.clip != nil { $0.fractionCompleted = nil }
             $0.status = .paused
             $0.speedBytesPerSecond = nil
         }

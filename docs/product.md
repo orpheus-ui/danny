@@ -32,12 +32,12 @@ want a tool that looks and feels like it belongs on macOS, not a terminal.
 - **Native and beautiful.** SwiftUI and Liquid Glass on macOS 26; the Figma
   design is the spec, not a suggestion.
 - **Light.** Idle means zero CPU. A downloader that spins fans is broken
-  ([engineering.md](engineering.md) §Danny is light).
-- **Private.** No accounts, no telemetry. Nothing leaves the Mac except the
-  requests needed to fetch what you asked for — and, only after the user agrees,
-  page details sent to the AI provider they chose. Local models come first.
+  ([engineering.md](engineering.md) `Danny is light).
+- **Private.** No accounts, no telemetry. Optional SponsorBlock lookups send
+  a short hash prefix for each YouTube video. Update checks can be disabled.
+  Sending page details to an AI provider needs consent. Local models come first.
 - **Honest.** Danny downloads; it doesn't host, index or break DRM. Users are
-  responsible for respecting copyright and site terms (README §Legal).
+  responsible for respecting copyright and site terms (README `Legal).
 
 ## Not doing
 

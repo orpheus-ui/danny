@@ -256,6 +256,8 @@ struct SubtitleTests {
         try Data().write(to: folder.appendingPathComponent("Clip [abc].en.vtt"))
         manager.moveToTrash = { try FileManager.default.removeItem(at: $0) }
         manager.updateItem(item.id) {
+            $0.videoID = "abc"
+            $0.existingFile = ExistingFile(path: folder.appendingPathComponent("Clip [abc].mp4").path)
             $0.existingFilePolicy = .replace
             $0.subtitleSelection = [supplied, generated]
         }

@@ -65,6 +65,11 @@ Tests/DannyTests/       Swift Testing unit tests
    and chapter options apply only to the download.
    Subtitles use the video's filename and Keep Both suffix. Completed subtitle
    files survive retry and cleanup. Subtitle progress stays out of the video total.
+   For matching YouTube videos, the current SponsorBlock preference applies at
+   download time, including on resume. yt-dlp looks up sponsor segments using
+   the first four hex digits of the video ID hash. Skip marks chapters instead
+   of cutting when a caption file needs the original timeline. A failed lookup
+   retries once without SponsorBlock, preserving any media already downloaded.
 5. `YTDLPClient.downloadStream` sends progress and postprocessor events to the manager.
    The card shows Merging only between yt-dlp's `Merger` start and finish events.
    Moving or remuxing a single file leaves the card in Downloading. A successful

@@ -9,17 +9,17 @@ extension DownloadManager {
     func existingFileCheck(
         for itemID: UUID, videoID: String, choice: QualityChoice, in directory: URL, subtitles: Bool = false,
     ) async throws -> [String]? {
-        guard let item = items.first(where: { $0.id == itemID }) else { return nil }
+        guard !Task.isCancelled, let item = items.first(where: { $0.id == itemID }) else { return nil }
         let audio = choice == .audio
-        func output(keepBoth: Bool = false, replacing: Bool = false) async throws -> [String] {
-            var suffix = ""
+        func output(keepBoth: Bool = false, replacing suffixToReuse: String? = nil) async throws -> [String] {
+            var suffix = suffixToReuse ?? ""
             // Only a confirmed replacement may refresh an existing caption.
             // Retry reuses the sidecars of its previous attempt.
             let template = settings.filenameTemplate
             let base = directory.appendingPathComponent(template.ytdlp).path
             let retry = item.subtitleRetryTemplate.flatMap { $0.hasPrefix(base) ? $0 : nil }
-            let protectSubtitles = subtitles && (!replacing || retry != nil)
-            if audio || keepBoth || protectSubtitles {
+            let protectSubtitles = subtitles && (suffixToReuse == nil || retry != nil)
+            if suffix.isEmpty, audio || keepBoth || protectSubtitles {
                 let languages = protectSubtitles ? item.subtitleSelection?.map(\.language) ?? [] : []
                 suffix = await ExistingFiles.availableSuffix(
                     id: videoID, in: directory, keepBoth: keepBoth, subtitleLanguages: languages, retryTemplate: retry,
@@ -37,30 +37,68 @@ extension DownloadManager {
             }
             return arguments
         }
-        guard let existing = existingFile(id: videoID, audio: audio, url: item.sourceURL)
-        else { return try await output() }
+        let existing: URL
+        if item.existingFilePolicy == .replace {
+            // A card's Replace authorizes only the file shown, and only once.
+            updateItem(itemID) {
+                $0.existingFilePolicy = nil
+                $0.existingFile = nil
+            }
+            guard let path = item.existingFile?.path, path.hasPrefix("/") else { throw Self.changedFile }
+            existing = URL(fileURLWithPath: path)
+        } else if let match = existingFile(id: videoID, audio: audio, url: item.sourceURL) {
+            existing = match
+        } else {
+            return try await output()
+        }
         switch item.existingFilePolicy ?? settings.existingFiles {
         case .replace:
-            // Two sites can use the same video ID: only a file the history ties to this
-            // link's site goes to the Trash on its own. Any other is asked about.
-            if item.existingFilePolicy == nil, await !downloadedFromSameSite(existing, as: item) {
-                await askAboutExisting(itemID, file: existing)
-                return nil
-            }
-            // The history check awaited: a cancel since then keeps the old file.
-            guard !Task.isCancelled else { return nil }
-            do {
-                try moveToTrash(existing)
-            } catch {
-                throw YTDLPError(message: "Danny couldn't move the old file to the Trash.")
-            }
-            return try await output(replacing: true)
+            guard let suffix = try await replaceExisting(existing, for: item, videoID: videoID, audio: audio)
+            else { return nil }
+            return try await output(replacing: suffix)
         case .keepBoth:
             return try await output(keepBoth: true)
         case .ask:
             await askAboutExisting(itemID, file: existing)
             return nil
         }
+    }
+
+    private static var changedFile: YTDLPError {
+        YTDLPError(message: "The selected file changed or moved. Retry to check the destination again.")
+    }
+
+    private func replaceExisting(
+        _ file: URL, for item: DownloadItem, videoID: String, audio: Bool,
+    ) async throws -> String? {
+        // Automatic replacement still needs the history to confirm the site.
+        if item.existingFilePolicy == nil, await !downloadedFromSameSite(file, as: item) {
+            await askAboutExisting(item.id, file: file)
+            return nil
+        }
+        guard !Task.isCancelled, let current = items.first(where: { $0.id == item.id }),
+              current.status == .queued || current.status == .resolving else { return nil }
+        // Validate after the history check and immediately before moving the file.
+        let root = outputDirectory.resolvingSymlinksInPath()
+        let parent = file.deletingLastPathComponent().resolvingSymlinksInPath()
+        let kinds = audio ? ExistingFiles.audioExtensions : ExistingFiles.videoExtensions
+        let stem = file.deletingPathExtension().lastPathComponent
+        guard current.videoID == videoID,
+              parent.path == root.path || parent.deletingLastPathComponent().path == root.path,
+              directories(for: current.sourceURL).contains(where: { $0.resolvingSymlinksInPath().path == parent.path }),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              kinds.contains(file.pathExtension.lowercased()),
+              let marker = stem.range(of: "[\(ExistingFiles.filenameID(videoID))]", options: .backwards)
+        else { throw Self.changedFile }
+        let suffix = String(stem[marker.upperBound...])
+        guard suffix.isEmpty || suffix.wholeMatch(of: #/ \([0-9]+\)/#) != nil else { throw Self.changedFile }
+        do {
+            try moveToTrash(file)
+        } catch {
+            throw YTDLPError(message: "Danny couldn't move the old file to the Trash.")
+        }
+        return suffix
     }
 
     var outputDirectory: URL { settings.downloadDirectory }
@@ -120,7 +158,7 @@ extension DownloadManager {
         guard policy != .ask, items.contains(where: { $0.id == id && $0.status == .existing }) else { return }
         updateItem(id) {
             $0.existingFilePolicy = policy
-            $0.existingFile = nil
+            if policy != .replace { $0.existingFile = nil }
             $0.run = nil
             $0.status = .queued
         }

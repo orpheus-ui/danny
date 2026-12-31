@@ -27,6 +27,7 @@ struct FollowingSheet: View {
                 } description: {
                     Text("Add a playlist or channel, click Choose Videos, then click Follow.")
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(collections, id: \.id) { collection in
                     row(collection)

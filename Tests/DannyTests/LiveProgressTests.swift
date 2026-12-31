@@ -40,6 +40,10 @@ struct LiveProgressTests {
             }
         }
 
+        func emit(_ event: DownloadEvent) {
+            lines.withLock { _ = $0?.yield(event) }
+        }
+
         func end(throwing error: Error? = nil) {
             lines.withLock { $0?.finish(throwing: error) }
         }
@@ -119,6 +123,47 @@ struct LiveProgressTests {
         #expect(manager.liveProgress[id] == nil)
         #expect(manager.items[0].fractionCompleted == DownloadProgress.ceiling)
         #expect(manager.items[0].totalBytes == 100)
+    }
+
+    @Test func `merging clears the speed and waits for the output file before finishing`() async throws {
+        let manager = manager()
+        let id = try await downloading(manager)
+        engine.send(10)
+        engine.emit(.merging(true))
+        try await settle(manager, until: .processing)
+        #expect(manager.itemsWithProgress[0].speedBytesPerSecond == nil)
+        #expect(manager.itemsWithProgress[0].fractionCompleted == DownloadProgress.ceiling)
+
+        engine.emit(.merging(false))
+        try await settle(manager, until: .downloading)
+        #expect(manager.items[0].filePath == nil)
+        let path = scratch.folder().appendingPathComponent("clip.mp4").path
+        engine.emit(.outputFile(path))
+        engine.end()
+        try await settle(manager, until: .finished)
+        #expect(manager.items[0].filePath == path)
+        #expect(manager.liveProgress[id] == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func `a cancelled or failed merge never finishes the card`(cancel: Bool) async throws {
+        let manager = manager()
+        let id = try await downloading(manager)
+        engine.emit(.merging(true))
+        try await settle(manager, until: .processing)
+        if cancel {
+            // The merger can finish on the same turn that the user cancels.
+            engine.emit(.merging(false))
+            manager.cancel(id: id)
+            engine.end()
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(manager.items[0].errorMessage == "Cancelled")
+        } else {
+            engine.end(throwing: Broken())
+        }
+        try await settle(manager, until: .failed)
+        #expect(manager.items[0].filePath == nil)
+        #expect(manager.liveProgress[id] == nil)
     }
 
     @Test func `sorted by size, a running card moves by its live size`() async throws {

@@ -16,12 +16,14 @@ on:
   pull_request:
     paths:
       - scripts/release.sh
+      - scripts/fetch-sparkle.sh
       - scripts/fetch-dependencies.sh
       - scripts/build-ffmpeg.sh
       - scripts/check-ffmpeg.sh
       - Tests/Fixtures/media/**
       - scripts/helper.entitlements
       - .github/workflows/release.yml
+      - Makefile
       - project.yml
       - cliff.toml
   workflow_dispatch:
@@ -41,9 +43,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     env:
-      HAS_SIGNING: ${{ secrets.DEVELOPER_ID_P12_BASE64 != '' }}
-      # Notarization takes minutes; PR dry runs skip it, manual runs and releases do it.
-      HAS_NOTARY: ${{ github.event_name != 'pull_request' && secrets.NOTARY_KEY_P8_BASE64 != '' }}
+      # Dry runs always use ad-hoc signatures. Sparkle's private key stays offline.
+      HAS_SIGNING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.DEVELOPER_ID_P12_BASE64 != '' }}
+      HAS_NOTARY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.NOTARY_KEY_P8_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,7 +57,7 @@ jobs:
         id: version
         run: |
           v=$(scripts/release.sh version)
-          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+          echo "$v" | grep -Eq '^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$' \
             || { echo "::error::MARKETING_VERSION '$v' in project.yml is not x.y.z"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
@@ -75,6 +77,15 @@ jobs:
 
       - name: Bundle yt-dlp and ffmpeg (pinned, checksum-verified)
         run: scripts/fetch-dependencies.sh
+
+      - name: Cache Sparkle archive
+        uses: actions/cache@v6
+        with:
+          path: build/Sparkle/*.zip
+          key: sparkle-${{ hashFiles('scripts/fetch-sparkle.sh') }}
+
+      - name: Build and verify embedded Sparkle
+        run: scripts/release.sh build
 
       - name: Import Developer ID certificate
         if: env.HAS_SIGNING == 'true'
@@ -111,8 +122,6 @@ jobs:
             echo "NOTARY_ISSUER_ID=$ISSUER_ID"
           } >> "$GITHUB_ENV"
 
-      - name: Build
-        run: scripts/release.sh build
       - name: Sign
         run: scripts/release.sh sign
       - name: Notarize app
@@ -143,7 +152,7 @@ jobs:
           if-no-files-found: error
 
       - name: Remove signing material
-        if: always()
+        if: always() && (env.HAS_SIGNING == 'true' || env.HAS_NOTARY == 'true')
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
           rm -f "$RUNNER_TEMP/notary.p8"

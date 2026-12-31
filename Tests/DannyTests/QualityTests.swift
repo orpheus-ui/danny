@@ -3,6 +3,8 @@ import Foundation
 import Testing
 
 struct QualityTests {
+    private let scratch = TestScratch()
+
     private func video(_ id: String, _ height: Int, _ vcodec: String, size: Int64) -> FormatInfo {
         FormatInfo(formatID: id, height: height, vcodec: vcodec, acodec: "none", filesize: size)
     }
@@ -39,12 +41,69 @@ struct QualityTests {
     }
 
     @Test
+    func `a combined stream can supply audio without a separate audio track`() {
+        var combined = video("18", 360, "avc1", size: 500)
+        combined.acodec = "mp4a.40.2"
+        let options = QualitySelection.options(from: [combined], format: .compatible)
+        #expect(options.map(\.label) == ["360p", "Audio"])
+        #expect(options.last?.choice == .audio)
+        #expect(options.last?.bytes == nil)
+    }
+
+    @Test(arguments: [nil, 4320] as [Int?])
+    func `the picker keeps video first even without a standard height`(height: Int?) {
+        let stream = FormatInfo(formatID: "combined", height: height, vcodec: "avc1", acodec: "mp4a")
+        let options = QualitySelection.options(from: [stream], format: .compatible)
+        #expect(options.map(\.choice) == [.video(maxHeight: nil), .audio])
+    }
+
+    @Test
+    func `a direct MP4 with unknown codecs offers video and audio`() throws {
+        let probe = #"{"format_id":"mp4","ext":"mp4","vcodec":null}"#
+        let stream = try JSONDecoder().decode(FormatInfo.self, from: Data(probe.utf8))
+        let options = QualitySelection.options(from: [stream], format: .compatible)
+        #expect(options.map(\.choice) == [.video(maxHeight: nil), .audio])
+        #expect(options.last?.bytes == nil)
+    }
+
+    @Test
+    func `a file extension cannot override an explicitly missing codec`() throws {
+        let probe = #"""
+        [
+            {"format_id":"silent","ext":"mp4","vcodec":"h264","acodec":"none"},
+            {"format_id":"audio","ext":"mp4","vcodec":"none","acodec":"aac"},
+            {"format_id":"images","ext":"mhtml"}
+        ]
+        """#
+        let streams = try JSONDecoder().decode([FormatInfo].self, from: Data(probe.utf8))
+        #expect(streams.map(\.hasVideo) == [true, false, false])
+        #expect(streams.map(\.hasAudio) == [false, true, false])
+    }
+
+    @Test
+    func `an audio-only stream with an unspecified codec can supply the preferred video`() throws {
+        let json = #"""
+        [
+            {"format_id":"high","height":2160,"vcodec":"vp9","acodec":"none"},
+            {"format_id":"low","height":1080,"vcodec":"avc1","acodec":"mp4a"},
+            {"format_id":"audio","vcodec":"none","filesize":20},
+            {"format_id":"images","vcodec":"none","acodec":"none","filesize":100}
+        ]
+        """#
+        let streams = try JSONDecoder().decode([FormatInfo].self, from: Data(json.utf8))
+        let options = QualitySelection.options(from: streams, format: .highest, codec: .vp9)
+        #expect(options.map(\.label) == ["4K", "Audio"])
+        #expect(options.last?.bytes == 20)
+    }
+
+    @Test
     func `video arguments cap the height and prefer compatible codecs`() {
         let arguments = QualitySelection.arguments(for: .video(maxHeight: 1080), format: .compatible)
         let selector = arguments[1]
         #expect(arguments[0] == "-f")
-        #expect(selector.hasPrefix("bv[vcodec~='^(avc1|h264|hvc1|hev1|h265)'][height<=1080]+ba[acodec^=mp4a]/"
-                + "b[vcodec~='^(avc1|h264|hvc1|hev1|h265)'][height<=1080][acodec^=mp4a]/"))
+        let video = "[vcodec~='(?i)^(avc1|h264|hvc1|hev1|h265)'][height<=1080]"
+        #expect(selector.hasPrefix("bv*\(video)[acodec~='^(none$|mp4a)']+ba[acodec^=mp4a]/"
+                + "b\(video)[acodec^=mp4a]/"))
         #expect(selector.hasSuffix("/bv*+ba/b"))
         #expect(arguments.dropFirst(2).prefix(2) == ["--merge-output-format", "mp4/mkv"])
         #expect(arguments.contains("--remux-video"))
@@ -64,10 +123,10 @@ struct QualityTests {
     }
 
     @Test
-    func `audio is extracted, as AAC when it has to play everywhere`() {
+    func `the audio probe prefers AAC for compatible downloads and never converts`() {
         #expect(QualitySelection.arguments(for: .audio, format: .compatible)
-            == ["-f", "ba[acodec^=mp4a]/ba/b", "-x", "--audio-format", "m4a"])
-        #expect(QualitySelection.arguments(for: .audio, format: .highest) == ["-f", "ba/b", "-x"])
+            == ["-f", "ba[acodec^=mp4a]/ba/b"])
+        #expect(QualitySelection.arguments(for: .audio, format: .highest) == ["-f", "ba/b"])
     }
 
     /// A page with only combined audio and video (a direct MP4 link) still gives audio:
@@ -84,5 +143,37 @@ struct QualityTests {
     func `every preference but ask makes a choice`() {
         #expect(QualityPreference.allCases.filter { $0.choice == nil } == [.ask])
         #expect(QualityPreference.upTo720.choice == .video(maxHeight: 720))
+    }
+
+    @Test
+    func `the best quality starts at the deadline without a visible picker`() async throws {
+        let settings = AppSettings(defaults: scratch.defaults())
+        settings.downloadDirectory = scratch.folder()
+        settings.quality = .ask
+        settings.format = .compatible
+        // Park the card until the probe's options are supplied. No view drives the deadline.
+        settings.downloadsOnlyOnWiFi = true
+        let engine = NetworkTests.RecordingEngine()
+        let manager = DownloadManager(
+            settings: settings, client: engine,
+            binaries: YTDLPClient.Binaries(ytdlp: URL(fileURLWithPath: "/bin/sh"), ffmpegDirectory: nil),
+            persists: false, keepAwake: KeepAwakeTests.FakeKeepAwake(),
+            network: NetworkTests.FakeNetworkPath(isMetered: true),
+        )
+        try manager.add(url: #require(URL(string: "https://example.com/watch?v=abc")))
+        let id = try #require(manager.items.first?.id)
+        let metadata = VideoMetadata(id: "abc", title: "Clip", formats: youtube)
+        #expect(manager.qualityChoice(for: id, metadata: metadata, wait: 0.05) == nil)
+        #expect(manager.items.first?.status == .choosing)
+        let deadline = try #require(manager.items.first?.choiceDeadline)
+        settings.downloadsOnlyOnWiFi = false
+        for _ in 0 ..< 200 where manager.items.first?.status != .finished {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(Date.now >= deadline)
+        #expect(manager.items.first?.status == .finished)
+        #expect(manager.items.first?.quality == .video(maxHeight: 1080))
+        #expect(manager.items.first?.choiceDeadline == nil)
+        #expect(engine.arguments.withLock { $0.count } == 1)
     }
 }

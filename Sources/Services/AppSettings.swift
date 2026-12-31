@@ -31,13 +31,21 @@ final class AppSettings {
         static let browserConsent = "browserConsentGiven"
         static let blocksAds = "blocksAds"
         static let adsAllowedSites = "adsAllowedSites"
+        static let videoCodec = "videoCodec"
+        static let videoContainer = "videoContainer"
+        static let qualityPresets = "qualityPresets"
         static let quality = "quality"
         static let format = "format"
+        static let audioFormat = "audioFormat"
+        static let audioBitrate = "audioBitrate"
         static let keepsEngineCurrent = "keepsEngineCurrent"
         static let existingFiles = "existingFiles"
         static let filenameTemplate = "filenameTemplate"
         static let folderPerSite = "folderPerSite"
         static let downloadsOnlyOnWiFi = "downloadsOnlyOnWiFi"
+        static let askForSubtitles = "askForSubtitles"
+        static let embedVideoChapters = "embedVideoChapters"
+        static let sponsorBlockMode = "sponsorBlockMode"
         static let speedMode = "speedMode"
         static let balancedLimit = "balancedLimit"
         static let backgroundLimit = "backgroundLimit"
@@ -77,6 +85,22 @@ final class AppSettings {
         blocksAds && !adsAllowedSites.contains(host?.lowercased() ?? "")
     }
 
+    var videoCodec: VideoCodec {
+        didSet { defaults.set(videoCodec.rawValue, forKey: Key.videoCodec) }
+    }
+
+    var videoContainer: VideoContainer {
+        didSet { defaults.set(videoContainer.rawValue, forKey: Key.videoContainer) }
+    }
+
+    var qualityPresets: [String: QualityPreset] {
+        didSet {
+            if let data = try? PropertyListEncoder().encode(qualityPresets) {
+                defaults.set(data, forKey: Key.qualityPresets)
+            }
+        }
+    }
+
     var quality: QualityPreference {
         didSet { defaults.set(quality.rawValue, forKey: Key.quality) }
     }
@@ -84,6 +108,16 @@ final class AppSettings {
     var format: FormatPreference {
         didSet { defaults.set(format.rawValue, forKey: Key.format) }
     }
+
+    var audioFormat: AudioFormat {
+        didSet { defaults.set(audioFormat.rawValue, forKey: Key.audioFormat) }
+    }
+
+    var audioBitrate: AudioBitrate {
+        didSet { defaults.set(audioBitrate.rawValue, forKey: Key.audioBitrate) }
+    }
+
+    var audioOutput: AudioOutput { AudioOutput(format: audioFormat, bitrate: audioBitrate) }
 
     /// Fetch the latest yt-dlp each time Danny opens.
     var keepsEngineCurrent: Bool {
@@ -108,6 +142,18 @@ final class AppSettings {
     /// Queued downloads wait while the path is cellular or a hotspot.
     var downloadsOnlyOnWiFi: Bool {
         didSet { defaults.set(downloadsOnlyOnWiFi, forKey: Key.downloadsOnlyOnWiFi) }
+    }
+
+    var askForSubtitles: Bool {
+        didSet { defaults.set(askForSubtitles, forKey: Key.askForSubtitles) }
+    }
+
+    var embedVideoChapters: Bool {
+        didSet { defaults.set(embedVideoChapters, forKey: Key.embedVideoChapters) }
+    }
+
+    var sponsorBlockMode: SponsorBlockMode {
+        didSet { defaults.set(sponsorBlockMode.rawValue, forKey: Key.sponsorBlockMode) }
     }
 
     /// Applies to downloads that start after it changes; one already running keeps its limit.
@@ -168,14 +214,32 @@ final class AppSettings {
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
+        videoCodec = defaults.string(forKey: Key.videoCodec).flatMap(VideoCodec.init(rawValue:)) ?? .automatic
+        videoContainer = defaults.string(forKey: Key.videoContainer)
+            .flatMap(VideoContainer.init(rawValue:)) ?? .automatic
+        qualityPresets = defaults.data(forKey: Key.qualityPresets).flatMap {
+            try? PropertyListDecoder().decode([String: QualityPreset].self, from: $0)
+        } ?? [:]
         quality = defaults.string(forKey: Key.quality).flatMap(QualityPreference.init(rawValue:)) ?? .best
-        format = defaults.string(forKey: Key.format).flatMap(FormatPreference.init(rawValue:)) ?? .compatible
+        let videoFormat = defaults.string(forKey: Key.format).flatMap(FormatPreference.init(rawValue:)) ?? .compatible
+        format = videoFormat
+        let selectedAudio = defaults.string(forKey: Key.audioFormat).flatMap(AudioFormat.init(rawValue:))
+        audioFormat = selectedAudio ?? .legacyDefault(for: videoFormat)
+        // Migrate once so a later change to video preferences cannot change audio after a restart.
+        if selectedAudio == nil {
+            defaults.set(AudioFormat.legacyDefault(for: videoFormat).rawValue, forKey: Key.audioFormat)
+        }
+        audioBitrate = AudioBitrate(rawValue: defaults.integer(forKey: Key.audioBitrate)) ?? .automatic
         existingFiles = defaults.string(forKey: Key.existingFiles).flatMap(ExistingFilePolicy.init(rawValue:)) ?? .ask
         clipboard = defaults.string(forKey: Key.clipboard).flatMap(ClipboardPolicy.init(rawValue:)) ?? .ask
         filenameTemplate = defaults.string(forKey: Key.filenameTemplate).flatMap(FilenameTemplate.init(rawValue:))
             ?? .title
         folderPerSite = defaults.bool(forKey: Key.folderPerSite)
         downloadsOnlyOnWiFi = defaults.bool(forKey: Key.downloadsOnlyOnWiFi)
+        askForSubtitles = defaults.bool(forKey: Key.askForSubtitles)
+        embedVideoChapters = defaults.bool(forKey: Key.embedVideoChapters)
+        sponsorBlockMode = defaults.string(forKey: Key.sponsorBlockMode)
+            .flatMap(SponsorBlockMode.init(rawValue:)) ?? .off
         Self.migrateSpeedLimit(in: defaults)
         speedMode = defaults.string(forKey: Key.speedMode).flatMap(SpeedMode.init(rawValue:)) ?? .full
         balancedLimit = Self.storedLimit(Key.balancedLimit, for: .balanced, in: defaults)

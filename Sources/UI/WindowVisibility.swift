@@ -15,16 +15,20 @@ extension View {
 }
 
 private struct WindowVisibilityModifier: ViewModifier {
-    @State private var isVisible = true
+    @State private var isVisible = false
 
     func body(content: Content) -> some View {
         content
-            .background(WindowVisibilityReader { isVisible = $0 })
+            .background {
+                WindowVisibilityReader { visible in
+                    if isVisible != visible { isVisible = visible }
+                }
+            }
             .environment(\.windowIsVisible, isVisible)
     }
 }
 
-private struct WindowVisibilityReader: NSViewRepresentable {
+struct WindowVisibilityReader: NSViewRepresentable {
     let onChange: (Bool) -> Void
 
     func makeNSView(context _: Context) -> ReaderView {
@@ -46,8 +50,6 @@ private struct WindowVisibilityReader: NSViewRepresentable {
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []
             guard let window else { return }
-            // A window isn't on screen yet when this view joins it, so start from
-            // "visible" and follow what changes: occlusion, hiding, minimizing.
             let names: [(Notification.Name, AnyObject?)] = [
                 (NSWindow.didChangeOcclusionStateNotification, window),
                 (NSWindow.didMiniaturizeNotification, window),
@@ -60,7 +62,8 @@ private struct WindowVisibilityReader: NSViewRepresentable {
                     MainActor.assumeIsolated { self?.report() }
                 }
             }
-            onChange?(true)
+            // A window opened behind another one may stay covered without another notification.
+            report()
         }
 
         private func report() {

@@ -7,18 +7,27 @@ struct QualitySettings: View {
         @Bindable var settings = settings
         return Form {
             Section {
+                QualityPresets()
                 Picker("Quality", selection: $settings.quality) {
                     ForEach(QualityPreference.allCases) { preference in
                         if preference == .audioOnly || preference == .ask { Divider() }
                         Text(preference.label).tag(preference)
                     }
                 }
-                Picker("Format", selection: $settings.format) {
+                Picker("Video format", selection: $settings.format) {
                     ForEach(FormatPreference.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.radioGroup)
                 SettingsNote(formatNote)
+                DisclosureGroup("Advanced video settings") {
+                    VideoPreferences(codec: $settings.videoCodec, container: $settings.videoContainer)
+                    SettingsNote(
+                        "If the preferred codec is unavailable under the limit, Danny uses the video format setting. "
+                            + "Files unsuitable for MP4 may keep their original container.",
+                    )
+                }
             }
+            AudioSettingsSection()
         }
         .formStyle(.grouped)
     }

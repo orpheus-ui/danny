@@ -8,7 +8,11 @@ struct QualityChips: View {
     let deadline: Date?
     let onChoose: (QualityChoice) -> Void
 
-    @State private var now = Date()
+    @Environment(\.windowIsVisible) private var windowIsVisible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if DEBUG
+        @Environment(\.cardSnapshot) private var snapshot
+    #endif
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -19,17 +23,44 @@ struct QualityChips: View {
             }
         }
         .frame(height: 24)
-        .task {
-            // Once a second, only while the card is on screen.
-            while !Task.isCancelled {
-                now = Date()
-                try? await Task.sleep(for: .seconds(1))
+    }
+
+    /// Count back from the deadline so a picker uncovered mid-second still ticks on time.
+    static func ticks(until deadline: Date, from now: Date, visible: Bool) -> [Date] {
+        guard visible else { return [] }
+        // Bound the schedule even if the wall clock moves backwards.
+        return stride(from: deadline, to: now, by: -1).prefix(Int(DownloadManager.choiceWait)).reversed()
+    }
+
+    @ViewBuilder
+    private func countdown(until deadline: Date) -> some View {
+        #if DEBUG
+            let now = snapshot?.date ?? Date.now
+            let visible = windowIsVisible && snapshot == nil
+        #else
+            let now = Date.now
+            let visible = windowIsVisible
+        #endif
+        let ticks = Self.ticks(until: deadline, from: now, visible: visible)
+        if ticks.isEmpty {
+            badge(until: deadline, at: now)
+        } else {
+            TimelineView(.explicit([now] + ticks)) { context in
+                badge(until: deadline, at: context.date)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: context.date)
             }
         }
     }
 
-    private var secondsLeft: Int? {
-        deadline.map { max(0, Int($0.timeIntervalSince(now).rounded(.up))) }
+    private func badge(until deadline: Date, at now: Date) -> some View {
+        let seconds = max(0, Int(deadline.timeIntervalSince(now).rounded(.up)))
+        return Text("\(seconds)s")
+            .font(.system(size: 10, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.75))
+            .padding(.horizontal, 5)
+            .frame(height: 16)
+            .background(Capsule().fill(.black.opacity(0.25)))
+            .contentTransition(.numericText(countsDown: true))
     }
 
     private func chip(_ option: QualityOption, isDefault: Bool) -> some View {
@@ -41,14 +72,8 @@ struct QualityChips: View {
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(isDefault ? 0.75 : 0.55))
                 }
-                if isDefault, let secondsLeft {
-                    Text("\(secondsLeft)s")
-                        .font(.system(size: 10, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.75))
-                        .padding(.horizontal, 5)
-                        .frame(height: 16)
-                        .background(Capsule().fill(.black.opacity(0.25)))
-                        .contentTransition(.numericText(countsDown: true))
+                if isDefault, let deadline {
+                    countdown(until: deadline)
                 }
             }
             .foregroundStyle(.white)
@@ -60,6 +85,5 @@ struct QualityChips: View {
         }
         .buttonStyle(.plain)
         .help(isDefault ? "Starts on its own when the countdown ends" : "Download in \(option.label)")
-        .animation(.smooth(duration: 0.3), value: secondsLeft)
     }
 }

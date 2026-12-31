@@ -28,6 +28,26 @@ struct DownloadsSettings: View {
                 )
             }
 
+            Section("Video") {
+                Toggle("Ask which subtitles to save", isOn: $settings.askForSubtitles)
+                Toggle("Keep chapters when available", isOn: $settings.embedVideoChapters)
+                SettingsNote("When a video has subtitles, choose languages on its card to save alongside the video.")
+            }
+
+            Section("SponsorBlock for YouTube") {
+                SettingsNote(sponsorBlockLookup)
+                    .fixedSize(horizontal: false, vertical: true)
+                Picker("Sponsor segments", selection: $settings.sponsorBlockMode) {
+                    ForEach(SponsorBlockMode.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityHint(sponsorBlockLookup)
+                SettingsNote(
+                    "Skip removes sponsors. With subtitles, Skip marks chapters instead to keep captions in sync.",
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             Section("Organizing") {
                 Toggle("Save into a folder per site", isOn: $settings.folderPerSite)
                 Picker("File name", selection: $settings.filenameTemplate) {
@@ -47,6 +67,10 @@ struct DownloadsSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var sponsorBlockLookup: String {
+        "When enabled, Danny sends SponsorBlock the first four characters of each hashed YouTube video ID."
     }
 
     private func chooseFolder() {

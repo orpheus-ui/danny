@@ -106,15 +106,18 @@ struct ProgressLight: NSViewRepresentable {
             }
         }
 
-        private func pass() {
-            let elapsed = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: ProgressSweep.period)
+        func pass(at time: TimeInterval = Date.timeIntervalSinceReferenceDate) {
+            // A bar can rejoin mid-pass when the download changes state.
+            let elapsed = time.truncatingRemainder(dividingBy: ProgressSweep.period)
+            guard elapsed < ProgressSweep.duration else { return }
+            let start = CACurrentMediaTime() - elapsed
             for band in [glow, sparkle] {
                 let move = CABasicAnimation(keyPath: "position.x")
                 move.fromValue = -Self.bandWidth
                 move.toValue = trackWidth + Self.bandWidth
                 move.duration = ProgressSweep.duration
                 move.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.25, 1)
-                move.beginTime = band.convertTime(CACurrentMediaTime(), from: nil) - min(elapsed, 0.2)
+                move.beginTime = band.convertTime(start, from: nil)
                 band.add(move, forKey: "pass")
             }
         }

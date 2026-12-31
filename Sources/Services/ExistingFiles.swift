@@ -6,7 +6,9 @@ import Foundation
 /// a title change or with another container.
 nonisolated enum ExistingFiles {
     static let videoExtensions: Set = ["mp4", "mkv", "webm", "mov", "m4v"]
-    static let audioExtensions: Set = ["m4a", "mp3", "opus", "ogg", "aac", "flac", "wav"]
+    static let audioExtensions: Set = [
+        "m4a", "mp3", "opus", "ogg", "aac", "flac", "wav", "aif", "aiff", "alac", "wma", "mka",
+    ]
 
     /// A finished file of the same kind (video or audio) for this id, if any.
     static func find(id: String, audio: Bool, in directory: URL) -> URL? {
@@ -16,11 +18,33 @@ nonisolated enum ExistingFiles {
             .min { $0.lastPathComponent.count < $1.lastPathComponent.count }
     }
 
-    /// The suffix for "Keep Both": " (2)", or the first number no file uses yet.
-    static func keepBothSuffix(id: String, in directory: URL) -> String {
-        let names = files(for: id, in: directory).map(\.lastPathComponent)
+    /// Audio extraction can consume and delete a video or another audio format
+    /// as its temporary input. Reserve a free stem across all extensions.
+    /// Keep Both always starts at " (2)", even if the old file is in a different folder.
+    @concurrent static func availableSuffix(
+        id: String, in directory: URL, keepBoth: Bool, subtitleLanguages: [String] = [], retryTemplate: String? = nil,
+    ) async -> String {
+        let names = files(for: id, in: directory).map { $0.deletingPathExtension().lastPathComponent }
+        var captions: [String] = []
+        if !subtitleLanguages.isEmpty {
+            let languages = Set(subtitleLanguages.map { $0.lowercased() })
+            let pattern = marker(id) + #"(?: \(\d+\))?\.[^.]+\.[^.]+$"#
+            for file in matching(pattern, in: directory) where SubtitleTrack.isSidecar(file.lastPathComponent) {
+                let track = file.deletingPathExtension()
+                if languages.contains(track.pathExtension.lowercased()) {
+                    captions.append(track.deletingPathExtension().lastPathComponent)
+                }
+            }
+        }
+        let marker = "[\(filenameID(id))]"
+        func reserved(_ suffix: String) -> Bool {
+            if names.contains(where: { $0.hasSuffix(marker + suffix) }) { return true }
+            if retryTemplate?.hasSuffix("[%(id)s]\(suffix).%(ext)s") == true { return false }
+            return captions.contains { $0.hasSuffix(marker + suffix) }
+        }
+        if !keepBoth, !reserved("") { return "" }
         var number = 2
-        while names.contains(where: { $0.contains("[\(id)] (\(number)).") }) {
+        while reserved(" (\(number))") {
             number += 1
         }
         return " (\(number))"
@@ -42,10 +66,28 @@ nonisolated enum ExistingFiles {
         return cards.first { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path == path }?.host
     }
 
-    /// An unfinished download's files: more than one extension after the id, as in
-    /// `… [id].mp4.part`, `… [id].f137.mp4` or `… [id].mp4.ytdl`.
+    /// A second extension can also be a completed subtitle (`… [id].fr.vtt`).
+    /// Delete only unfinished transfers, fragments and intermediate media files.
     static func partials(id: String, in directory: URL) -> [URL] {
-        matching(marker(id) + #"(?: \(\d+\))?\.[^.]+\.[^/]+$"#, in: directory)
+        let candidates = matching(marker(id) + #"(?: \(\d+\))?\.[^.]+\.[^/]+$"#, in: directory)
+        return candidates.filter { file in
+            let suffix = file.pathExtension.lowercased()
+            return suffix == "part" || suffix == "ytdl" || suffix.hasPrefix("part-frag")
+                || videoExtensions.contains(suffix) || audioExtensions.contains(suffix)
+        }
+    }
+
+    /// Match the exact Keep Both number, regardless of a title change.
+    @concurrent static func sponsorFiles(
+        id: String, suffix: String, in directory: URL,
+    ) async -> (video: URL?, hasCaption: Bool) {
+        let stem = marker(id) + NSRegularExpression.escapedPattern(for: suffix)
+        let candidates = matching(stem + #"(?:\.[^.]+)?\.[^.]+$"#, in: directory)
+        let video = candidates.first {
+            videoExtensions.contains($0.pathExtension.lowercased())
+                && $0.deletingPathExtension().lastPathComponent.hasSuffix("[\(filenameID(id))]" + suffix)
+        }
+        return (video, candidates.contains { SubtitleTrack.isSidecar($0.path) })
     }
 
     private static func files(for id: String, in directory: URL) -> [URL] {
@@ -55,12 +97,33 @@ nonisolated enum ExistingFiles {
     }
 
     private static func marker(_ id: String) -> String {
-        NSRegularExpression.escapedPattern(for: "[\(id)]")
+        NSRegularExpression.escapedPattern(for: "[\(filenameID(id))]")
+    }
+
+    /// yt-dlp sanitizes the ID field before interpolating it in the output name.
+    /// Colons in timestamps become underscores. Other reserved punctuation
+    /// uses lookalikes, preserving the original case of the ID.
+    static func filenameID(_ id: String) -> String {
+        let substitutions: [Unicode.Scalar: Unicode.Scalar] = [
+            "\"": "＂", "*": "＊", ":": "：", "<": "＜", ">": "＞", "?": "？", "|": "｜", "/": "⧸", "\\": "⧹",
+        ]
+        let timestamp = id.replacingOccurrences(of: #"(?<=[0-9]):(?=[0-9])"#, with: "_", options: .regularExpression)
+        let scalars = timestamp.unicodeScalars.compactMap { scalar -> Unicode.Scalar? in
+            guard scalar == "\n" || (scalar.value >= 32 && scalar.value != 127) else { return nil }
+            return substitutions[scalar] ?? scalar
+        }
+        let name = String(String.UnicodeScalarView(scalars))
+            .replacingOccurrences(of: #"^\n[\n _-]*|[\n _-]*\n$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\n+"#, with: " ", options: .regularExpression)
+        return name.isEmpty && !id.isEmpty ? "_" : name.precomposedStringWithCanonicalMapping
     }
 
     private static func matching(_ pattern: String, in directory: URL) -> [URL] {
         let contents = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
             ?? []
-        return contents.filter { $0.lastPathComponent.range(of: pattern, options: .regularExpression) != nil }
+        return contents.filter {
+            let name = $0.lastPathComponent.precomposedStringWithCanonicalMapping
+            return name.range(of: pattern, options: .regularExpression) != nil
+        }
     }
 }

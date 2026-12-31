@@ -8,7 +8,12 @@ import Observation
 /// on it; tests pass a fake.
 @MainActor
 protocol NetworkPath: AnyObject, Observable {
+    var isConnected: Bool { get }
     var isMetered: Bool { get }
+}
+
+extension NetworkPath {
+    var isConnected: Bool { true }
 }
 
 /// The real one. `NWPathMonitor` calls back when the path changes, so nothing polls
@@ -19,16 +24,19 @@ final class SystemNetworkPath: NetworkPath {
     /// Metered until the first path arrives, a moment after launch, so a restored queue
     /// doesn't start on a hotspot before Danny knows.
     private(set) var isMetered = true
+    private(set) var isConnected = false
     @ObservationIgnored private let monitor = NWPathMonitor()
 
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
+            let connected = path.status == .satisfied
             let metered = Self.isMetered(
-                satisfied: path.status == .satisfied, expensive: path.isExpensive,
+                satisfied: connected, expensive: path.isExpensive,
                 cellular: path.usesInterfaceType(.cellular),
             )
             MainActor.assumeIsolated {
                 // Paths change often without changing this; only a real change notifies.
+                if self?.isConnected != connected { self?.isConnected = connected }
                 if self?.isMetered != metered { self?.isMetered = metered }
             }
         }

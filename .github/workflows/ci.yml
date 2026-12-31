@@ -58,5 +58,20 @@ jobs:
         run: xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       - name: Lint
         run: make lint
+      - name: Cache Sparkle archive
+        uses: actions/cache@v6
+        with:
+          path: build/Sparkle/*.zip
+          key: sparkle-${{ hashFiles('scripts/fetch-sparkle.sh') }}
       - name: Test
         run: make test
+      - name: Verify update signatures and tamper detection
+        run: python3 scripts/check-update.py
+      - name: Save changed card images
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: changed-cards
+          path: build/CardSnapshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7

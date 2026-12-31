@@ -2,67 +2,11 @@ import Foundation
 import OSLog
 import Synchronization
 
-/// One file of a merged download, as the probe lists it.
-nonisolated struct RequestedFormat: Decodable {
-    var formatID: String
-    var filesize: Int64?
-    var filesizeApprox: Int64?
-
-    enum CodingKeys: String, CodingKey {
-        case formatID = "format_id"
-        case filesize
-        case filesizeApprox = "filesize_approx"
-    }
-}
-
-nonisolated struct VideoMetadata: Decodable {
-    var id: String
-    var title: String
-    var thumbnail: String?
-    var webpageURL: String?
-    var width: Int?
-    var height: Int?
-    var duration: Double?
-    var filesizeApprox: Int64?
-    var extractor: String?
-    /// The files a merged download fetches, such as video then audio.
-    var requestedFormats: [RequestedFormat]?
-
-    /// Approximate size of each file the download will fetch, by format id.
-    var plannedFiles: [String: Int64] {
-        var planned: [String: Int64] = [:]
-        for format in requestedFormats ?? [] {
-            planned[format.formatID] = format.filesize ?? format.filesizeApprox
-        }
-        return planned
-    }
-
-    /// Every format the site offers, for the quality options.
-    var formats: [FormatInfo]?
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case title
-        case thumbnail
-        case webpageURL = "webpage_url"
-        case width
-        case height
-        case duration
-        case filesizeApprox = "filesize_approx"
-        case extractor
-        case requestedFormats = "requested_formats"
-        case formats
-    }
-
-    var resolutionLabel: String? {
-        guard let width, let height, width > 0, height > 0 else { return nil }
-        return "\(width)x\(height)"
-    }
-}
-
-nonisolated enum DownloadEvent: Sendable {
+nonisolated enum DownloadEvent: Equatable, Sendable {
     /// `file` is the format id being fetched; merged downloads fetch one file per format.
     case progress(downloaded: Int64, total: Int64?, speedBytesPerSecond: Double?, file: String? = nil)
+    /// True while yt-dlp's Merger is joining separate streams.
+    case merging(Bool)
     case outputFile(String)
     /// yt-dlp found the file already there and skipped the download.
     case alreadyDownloaded(String)
@@ -82,6 +26,7 @@ nonisolated struct YTDLPClient: Sendable {
     /// How long `--version` may take before yt-dlp is killed. The macOS build unpacks
     /// itself on every run, which can take 20 s on a busy Mac.
     var versionTimeout: Duration = .seconds(60)
+    var probeTimeout: Duration = .seconds(120)
 
     struct Binaries: Sendable {
         let ytdlp: URL
@@ -144,16 +89,49 @@ nonisolated struct YTDLPClient: Sendable {
 
     @concurrent
     func probe(url: URL, binaries: Binaries, extraArguments: [String] = []) async throws -> VideoMetadata {
-        let output = try await runProcess(
-            binaries.ytdlp,
-            ["-J", "--no-playlist", "--skip-download"] + binaries.runtimeArguments + SystemProxy.current()
-                + extraArguments + [url.absoluteString],
-        )
-        guard let data = output.data(using: .utf8),
-              let metadata = try? JSONDecoder().decode(VideoMetadata.self, from: data)
+        let indexed = try Self.hasIndex(extraArguments)
+        let page = indexed ? url : CollectionListing.probeURL(for: url)
+        let arguments = (indexed ? ["-j"] : ["-J", "--flat-playlist"])
+            + ["--ignore-config", "--no-playlist", "--skip-download"]
+            + binaries.runtimeArguments + SystemProxy.current() + extraArguments
+        do {
+            let item = try await probePage(page, source: url, binary: binaries.ytdlp, arguments: arguments)
+            if page == url || item.collection?.entries.isEmpty != true { return item }
+        } catch let error as YTDLPError
+            where page != url && error.message.localizedCaseInsensitiveContains("videos tab")
+        {
+            // A channel with only Shorts or live streams can lack a Videos tab.
+        }
+        try Task.checkCancellation()
+        return try await probePage(url, source: url, binary: binaries.ytdlp, arguments: arguments)
+    }
+
+    /// An indexed post must select exactly one positive position.
+    private static func hasIndex(_ arguments: [String]) throws -> Bool {
+        guard let flag = arguments.firstIndex(of: "--playlist-items") else { return false }
+        guard flag == arguments.lastIndex(of: "--playlist-items"), flag + 1 < arguments.count,
+              let index = Int(arguments[flag + 1]), index > 0
         else {
+            throw YTDLPError(message: "Choose one video from this post.")
+        }
+        return true
+    }
+
+    private func probePage(_ page: URL, source: URL, binary: URL, arguments: [String]) async throws -> VideoMetadata {
+        let output = try await runProcess(
+            binary, arguments + [page.absoluteString], timeout: probeTimeout,
+        )
+        let decoder = JSONDecoder()
+        if let key = CollectionListing.requestedURL { decoder.userInfo[key] = source }
+        guard let data = output.data(using: .utf8),
+              var metadata = try? decoder.decode(VideoMetadata.self, from: data)
+        else {
+            try Task.checkCancellation()
             throw YTDLPError(message: "Danny couldn't find a downloadable video at this link.")
         }
+        metadata.collection?.excludeSources([source, page])
+        if page != source { metadata.collection?.resolvedURL = page }
+        try Task.checkCancellation()
         return metadata
     }
 
@@ -164,10 +142,20 @@ nonisolated struct YTDLPClient: Sendable {
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private func runKey(_ url: URL, in directory: URL, extraArguments: [String]) -> String {
+        let section = extraArguments.lastIndex(of: "--download-sections")
+            .flatMap { extraArguments.dropFirst($0 + 1).first }
+        return directory.path + "\n" + url.absoluteString + (section.map { "\n" + $0 } ?? "")
+    }
+
+    func downloadWorker(for url: URL, in directory: URL, extraArguments: [String]) -> Task<Void, Never>? {
+        Self.lastRuns.withLock { $0[runKey(url, in: directory, extraArguments: extraArguments)] }
+    }
+
     func downloadStream(
         url: URL, into directory: URL, binaries: Binaries, extraArguments: [String] = [],
     ) -> AsyncThrowingStream<DownloadEvent, Error> {
-        let key = directory.path + "\n" + url.absoluteString
+        let key = runKey(url, in: directory, extraArguments: extraArguments)
         return AsyncThrowingStream { continuation in
             let task = Self.lastRuns.withLock { runs in
                 let previous = runs[key]
@@ -200,6 +188,7 @@ nonisolated struct YTDLPClient: Sendable {
     @concurrent
     private func runDownload(
         url: URL, into directory: URL, binaries: Binaries, extraArguments: [String],
+        alreadySaved: Set<String> = [], reusingMedia: Bool = false,
         onEvent: @escaping @Sendable (DownloadEvent) -> Void,
     ) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -207,13 +196,17 @@ nonisolated struct YTDLPClient: Sendable {
         let progressTemplate =
             // The exact size when yt-dlp has it, else its estimate (fragmented streams).
             "download:\u{40}P|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s"
-                + "|%(progress._speed_str)s|%(info.format_id)s"
+                + "|%(progress._speed_str)s|%(info.format_id)s|%(info.ext)s"
 
-        var arguments = Self.downloadArguments(in: directory, progressTemplate: progressTemplate)
-        if let ffmpeg = binaries.ffmpegDirectory {
-            arguments += ["--ffmpeg-location", ffmpeg.path]
-        }
-        arguments += binaries.runtimeArguments + SystemProxy.current() + extraArguments
+        _ = try Self.hasIndex(extraArguments)
+        let ffmpeg = binaries.ffmpegDirectory.map { ["--ffmpeg-location", $0.path] } ?? []
+        var arguments = Self.downloadArguments(
+            in: directory, progressTemplate: progressTemplate,
+            extraArguments: ffmpeg + binaries.runtimeArguments + SystemProxy.current() + extraArguments,
+        )
+        try ClipRange.checkTransport(arguments)
+        let workspace = try AudioWorkspace.prepare(in: directory, arguments: &arguments)
+        defer { workspace?.clean(keepingPartials: Task.isCancelled) }
         arguments.append(url.absoluteString)
 
         let process = Process()
@@ -226,52 +219,61 @@ nonisolated struct YTDLPClient: Sendable {
         process.standardError = stdout
         process.standardInput = FileHandle.nullDevice
 
-        defer {
-            if process.isRunning { process.terminate() }
-        }
-
-        var failureLines: [String] = []
-        var outputPath: String?
+        var report = DownloadReport(alreadySaved: alreadySaved)
 
         try await Self.running(process) {
             for await line in stdout.lines {
-                if line.hasPrefix("FILE:") {
-                    let path = String(line.dropFirst(5))
-                    if !path.isEmpty { outputPath = path }
-                    continue
-                }
-                if let event = Self.parseEvent(line) {
+                if let event = report.read(line, staged: workspace != nil || reusingMedia) {
                     onEvent(event)
-                } else if line.contains("ERROR") {
-                    failureLines.append(line)
                 } else if line.hasPrefix("WARNING") {
                     // Kept in the system log: they explain thin format lists (`log show
                     // --predicate 'subsystem == "app.danny.desktop"'`).
-                    Self.log.warning("\(line, privacy: .public)")
+                    Self.log.warning("\(line, privacy: .private)")
                 }
             }
         }
 
-        process.waitUntilExit()
-
-        if let outputPath {
-            onEvent(.outputFile(outputPath))
-        }
-
+        try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
-            throw YTDLPError(message: Self.meaningfulError(failureLines)
+            if let retry = report.sponsorBlock.retryArguments(for: extraArguments) {
+                if let path = report.outputs.last {
+                    onEvent(.outputFile(path))
+                    return
+                }
+                try await runDownload(
+                    url: url, into: directory, binaries: binaries, extraArguments: retry,
+                    reusingMedia: report.sponsorBlock.receivedMedia, onEvent: onEvent,
+                )
+                return
+            }
+            let completed = try report.recoverTracks(in: workspace)
+            if let workspace, let retry = report.artwork.retryArguments(for: extraArguments, errors: report.errors) {
+                try workspace.clearForArtworkRetry()
+                try await runDownload(
+                    url: url, into: directory, binaries: binaries, extraArguments: retry,
+                    alreadySaved: completed, onEvent: onEvent,
+                )
+                return
+            }
+            throw YTDLPError(message: Self.meaningfulError(report.errors, arguments: arguments)
                 ?? "yt-dlp exited with code \(process.terminationStatus).")
         }
+        if let event = try report.finalEvent(workspace: workspace, arguments: extraArguments) { onEvent(event) }
     }
 
-    static func downloadArguments(in directory: URL, progressTemplate: String) -> [String] {
-        [
-            "--newline", "--no-playlist", "--progress",
-            "--print", "after_move:FILE:%(filepath)s",
+    static func downloadArguments(
+        in directory: URL, progressTemplate: String, extraArguments: [String] = [],
+    ) -> [String] {
+        let limit = extraArguments.contains("--playlist-items") ? [] : ["--playlist-items", "1"]
+        return [
+            // One item only, even if the page becomes a collection after its probe.
+            "--ignore-config", "--newline", "--no-playlist", "--progress",
+            "--print", "after_move:%(playlist_index&TRACK|FILE)s:%(filepath)s",
             "--progress-template", progressTemplate,
+            "--progress-template", "postprocess:@PP|%(progress.postprocessor)s|%(progress.status)s",
             // Only speeds up fragmented streams (DASH, HLS); more than ~8 invites rate limits.
             "--concurrent-fragments", "8",
-        ] + outputArguments(in: directory)
+        ] + limit + outputArguments(in: directory) + extraArguments
     }
 
     /// The speed limit setting as yt-dlp arguments: bytes per second, 0 for none.
@@ -281,31 +283,68 @@ nonisolated struct YTDLPClient: Sendable {
 
     /// Where a download goes: `<name by template> [<id>]<suffix>.<ext>`. Extra arguments
     /// repeat it with the chosen template or a suffix, as in " (2)": yt-dlp takes the last `-o`.
-    static func outputArguments(in directory: URL, template: FilenameTemplate = .title, suffix: String = "")
+    static func outputArguments(
+        in directory: URL,
+        template: FilenameTemplate = .title,
+        suffix: String = "",
+        clip: ClipRange? = nil,
+    )
         -> [String]
     {
-        ["-o", directory.appendingPathComponent("\(template.ytdlp)\(suffix).%(ext)s", isDirectory: false).path]
+        let stem = template.ytdlp.replacingOccurrences(of: "%(id)s]", with: "%(id)s" + (clip?.fileSuffix ?? "") + "]")
+        return ["-o", directory.appendingPathComponent("\(stem)\(suffix).%(ext)s", isDirectory: false).path]
     }
 
     /// Launches `process` and runs `body` while it lives. Cancelling terminates it at
     /// once, not at its next line: yt-dlp can stay quiet for half a minute while it
     /// reads a page, and a removed card's download would otherwise finish anyway.
-    private static func running<T>(_ process: Process, _ body: () async throws -> T) async throws -> T {
+    private static func running<T>(
+        _ process: Process, timeout: Duration? = nil, _ body: () async throws -> T,
+    ) async throws -> T {
         try Task.checkCancellation()
+        // EOF can arrive before exit. Install the handler before launch so even an
+        // immediately exiting child signals us, without blocking a cooperative thread.
+        let (exits, signal) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in signal.finish() }
         try process.run()
-        do {
-            return try await withTaskCancellationHandler(operation: body) {
-                if process.isRunning { process.terminate() }
+        let stopper = DownloadProcessStopper(process)
+        let watchdog = timeout.map { timeout in
+            Task {
+                try await Task.sleep(for: timeout)
+                stopper.stop(grace: .seconds(2))
             }
-        } catch {
-            // A failed read leaves no one to wait for the process.
-            if process.isRunning { process.terminate() }
-            throw error
         }
+        // Cancellation of the reader must not end this wait. A resumed download
+        // may reuse the same partial file as soon as this run returns.
+        let exited = Task { for await _ in exits {} }
+        let outcome: Result<T, Error>
+        do {
+            let value = try await withTaskCancellationHandler {
+                let value = try await body()
+                await exited.value
+                return value
+            } onCancel: {
+                stopper.stop()
+            }
+            outcome = .success(value)
+        } catch {
+            stopper.stop()
+            await exited.value
+            outcome = .failure(error)
+        }
+        watchdog?.cancel()
+        _ = await watchdog?.result
+        await stopper.waitForCleanup()
+        return try outcome.get()
     }
 
-    private static func meaningfulError(_ lines: [String]) -> String? {
-        lines.first?
+    private static func meaningfulError(_ lines: [String], arguments: [String] = []) -> String? {
+        if arguments.contains(AudioOutput.copyOriginal),
+           lines.contains(where: { $0.localizedCaseInsensitiveContains("audio conversion failed") })
+        {
+            return "Danny couldn’t copy the original audio. Try MP3 or M4A."
+        }
+        return lines.first?
             .replacingOccurrences(of: "ERROR: ", with: "")
             .trimmingCharacters(in: .whitespaces)
     }
@@ -322,31 +361,18 @@ nonisolated struct YTDLPClient: Sendable {
         process.standardOutput = pipe
         process.standardError = errors
 
-        // A run past `timeout` is stopped, and killed if it ignores that, so a stalled
-        // yt-dlp neither holds its caller nor outlives it.
-        let watchdog = timeout.map { timeout in
-            Task {
-                try await Task.sleep(for: timeout)
-                if process.isRunning { process.terminate() }
-                try await Task.sleep(for: .seconds(2))
-                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            }
-        }
-        defer { watchdog?.cancel() }
-
         // Read stderr alongside stdout, so neither pipe fills and stalls yt-dlp.
         var output = ""
-        let errorText = try await Self.running(process) {
+        let errorText = try await Self.running(process, timeout: timeout) {
             async let errorText = errors.text()
             for await line in pipe.lines {
                 output += line + "\n"
             }
             return await errorText
         }
-        process.waitUntilExit()
         let errorLines = errorText.split(separator: "\n").map(String.init)
         for line in errorLines where line.hasPrefix("WARNING") {
-            Self.log.warning("\(line, privacy: .public)")
+            Self.log.warning("\(line, privacy: .private)")
         }
 
         guard process.terminationStatus == 0 else {

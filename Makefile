@@ -24,6 +24,7 @@ bootstrap: ## First time: tools, git hooks, Xcode project
 	$(MAKE) project
 
 project: ## Regenerate Danny.xcodeproj from project.yml
+	./scripts/fetch-sparkle.sh
 	xcodegen generate --quiet
 
 format: ## Format all Swift code
@@ -43,20 +44,28 @@ build: project ## Debug build
 run: build ## Build and launch the app
 	open $(DERIVED)/Build/Products/Debug/Danny.app
 
-check: lint test ## Everything CI checks, before you push
+check: lint test ## Lint, unit tests and update signature checks
+	python3 scripts/check-update.py
 
 clean: ## Remove build output
 	rm -rf build
 
 version: ## Set the app version: make version V=0.2.0
 	@[ -n "$(V)" ] || { echo "usage: make version V=x.y.z"; exit 1; }
-	@echo "$(V)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "V must be x.y.z"; exit 1; }
+	@echo "$(V)" | grep -Eq '^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$$' || { echo "V must be x.y.z"; exit 1; }
 	sed -i '' -E 's/^( *MARKETING_VERSION: )"[^"]*"/\1"$(V)"/' project.yml
 	@echo "Version set to $(V). Next: make changelog V=$(V)"
 
 changelog: ## Rewrite CHANGELOG.md for a release: make changelog V=0.2.0
 	@[ -n "$(V)" ] || { echo "usage: make changelog V=x.y.z"; exit 1; }
-	git cliff --tag "v$(V)" --output CHANGELOG.md
+	# Release tags live on main, outside development's first-parent history.
+	@set -eu; \
+	last=$$(git tag --list --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | head -1); \
+	test -n "$$last" || { echo "Fetch the release tags first"; exit 1; }; \
+	tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	git cliff "$$(git rev-list -n 1 "$$last")" --output "$$tmp"; \
+	git cliff "$$last..HEAD" --tag "v$(V)" --prepend "$$tmp"; \
+	cat "$$tmp" > CHANGELOG.md
 
 package: ## Local release build (unsigned unless DEVELOPER_ID is set) in build/release
 	./scripts/fetch-dependencies.sh

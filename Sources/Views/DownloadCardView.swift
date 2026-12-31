@@ -14,6 +14,8 @@ struct DownloadCardView: View {
     var isSelected = false
     var onSignIn: (() -> Void)?
     var onChoose: ((QualityChoice) -> Void)?
+    var onChooseSubtitles: ((Set<SubtitleTrack>) -> Void)?
+    var onChooseVideos: (() -> Void)?
     var onResolveExisting: ((ExistingFilePolicy) -> Void)?
     var onKeepExisting: (() -> Void)?
     var onPause: (() -> Void)?
@@ -24,6 +26,9 @@ struct DownloadCardView: View {
     @Environment(DownloadManager.self) private var manager: DownloadManager?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingError = false
+    #if DEBUG
+        @Environment(\.cardSnapshot) private var snapshot
+    #endif
 
     var body: some View {
         content
@@ -76,11 +81,15 @@ struct DownloadCardView: View {
         ZStack {
             D.cardBackdrop
             if let url = item.thumbnailURL {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
+                #if DEBUG
+                    // A snapshot supplies the decoded image before the first layout pass.
+                    let thumbnail = snapshot?.thumbnail
+                #else
+                    let thumbnail: Image? = nil
+                #endif
+                AsyncImage(url: thumbnail == nil ? url : nil) { phase in
+                    if let image = thumbnail ?? phase.image {
+                        image.resizable().scaledToFill()
                     }
                 }
             }
@@ -93,8 +102,14 @@ struct DownloadCardView: View {
         VStack(alignment: .leading, spacing: 8) {
             headerRow
             Spacer(minLength: 0)
-            if item.status == .choosing, let options = item.qualityOptions, let onChoose {
+            if item.status == .choosing, let onChooseVideos {
+                CardChoiceChip(title: "Choose Videos…", isPrimary: true, help: "Select videos to download") {
+                    onChooseVideos()
+                }
+            } else if item.status == .choosing, let options = item.qualityOptions, let onChoose {
                 QualityChips(options: options, deadline: item.choiceDeadline, onChoose: onChoose)
+            } else if item.status == .choosing, let tracks = item.subtitleOptions, let onChooseSubtitles {
+                SubtitleChoices(tracks: tracks, onChoose: onChooseSubtitles)
             } else if item.status == .existing, let existing = item.existingFile,
                       let onResolveExisting, let onKeepExisting
             {
@@ -158,6 +173,13 @@ struct DownloadCardView: View {
     private var metaRow: some View {
         HStack(spacing: D.Spacing.cardMeta) {
             Text(item.host.replacingOccurrences(of: "www.", with: ""))
+            if let clip = item.clip {
+                separatorDot
+                Text(clip.label)
+                    .monospacedDigit()
+                    .layoutPriority(1)
+                    .accessibilityLabel("Clip from \(clip.startLabel) to \(clip.endLabel)")
+            }
             if let resolution = item.resolution {
                 separatorDot
                 Text(resolution)
@@ -186,7 +208,7 @@ struct DownloadCardView: View {
                 if item.status.canPause, let onPause {
                     Button("Pause", action: onPause)
                 } else if item.status == .paused, let onResume {
-                    Button("Resume", action: onResume)
+                    Button(item.clip == nil ? "Resume" : "Restart Clip", action: onResume)
                 }
                 if item.status.isActive {
                     Button("Cancel", action: onCancel)
@@ -218,6 +240,15 @@ struct DownloadCardView: View {
 }
 
 #if DEBUG
+    struct CardSnapshot {
+        let date: Date
+        let thumbnail: Image?
+    }
+
+    extension EnvironmentValues {
+        @Entry var cardSnapshot: CardSnapshot?
+    }
+
     extension DownloadCardView {
         /// A card with no-op actions, for previews and snapshot tests.
         init(preview item: DownloadItem) {

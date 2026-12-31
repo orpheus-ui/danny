@@ -52,12 +52,11 @@ do what yt-dlp does), XPC services (macOS-only tooling for contributors).
 
 ## ADR-005 — libmpv for playback
 
-**2026-09-27 · Accepted · lands in M3**
+**2026-09-27 · Superseded by [ADR-017](#adr-017--no-built-in-player-play-opens-the-users-player) on 2026-10-17**
 
-Streamed torrents are mostly MKV with HEVC/AV1 and multiple audio/subtitle
-tracks. AVPlayer can't open MKV at all. libmpv (via MPVKit) plays everything,
-renders with Metal, and costs roughly 20 MB of app size — worth it for a
-streaming feature that otherwise fails on most files.
+The original plan used libmpv (via MPVKit) for Metal playback of MKV files
+with HEVC or AV1 video and multiple audio and subtitle tracks. The current
+plan for M3 hands the local stream to the user's player.
 
 ## ADR-006 — Torrent engine as a helper process
 
@@ -82,7 +81,7 @@ tag sits on the released commit. Nobody pushes to either branch directly.
 Idle Danny costs 0% CPU; downloading costs low single digits. No always-on
 timers or animations, effects drawn by Metal shaders, updates throttled, work
 stopped when the window is hidden. Changes that add animation or background
-work measure it. Rules: [engineering.md](engineering.md) §Danny is light.
+work measure it. Rules: [engineering.md](engineering.md) `Danny is light.
 
 ## ADR-009 — Clean as you go
 
@@ -317,3 +316,40 @@ and fill the captured list, which is what Browser Capture needs.
 
 Would change if a permissively licensed list of the same quality appears, or if
 missed ads become a common complaint.
+
+## ADR-020 — Compare download cards in an offscreen macOS window
+
+**2026-12-30 · Accepted**
+
+`CardSnapshotTests` hosts the real `DownloadCardView` in a borderless window
+that stays offscreen. SwiftUI's `ImageRenderer` left the horizontal picker blank
+and drew a placeholder for the AppKit light. AppKit captures the controls with
+`cacheDisplay` and needs no extra test dependency. Both the window and its
+bitmap use 2× scale so the attached display doesn't set the text resolution.
+
+Each `ItemStatus` uses a sample at rest with fixed progress, a fixed clock and
+local artwork. The 624 × 105 pt frame reflects the 640 pt window with M1.5's
+8 pt side insets. The original design used 16 pt insets. The bitmap covers
+layout, labels, icons, gradients and fill widths. Review the Metal halftone
+and moving light in a running build because offscreen drawing omits them.
+
+The reference PNGs live outside the app in `Tests/Fixtures/Cards`. Dimensions
+must match. For each sRGB pixel, take the largest absolute channel difference
+on a 0–255 scale. Its mean must be at most 1 across the card and at most 14 in
+each 16 × 16 pixel tile. That allows small rounding differences while catching
+a change as small as one countdown digit. Tests write candidates only on
+failure. [Engineering](engineering.md#card-snapshots) covers review and replacement.
+
+## ADR-021 — Sign app updates separately from Apple distribution
+
+**2026-12-31 · Accepted**
+
+Sparkle verifies a signed feed bound to Danny's bundle identifier and a signed
+ZIP before extraction. A fixed feed URL on the `appcast` branch also works for
+preview releases, which GitHub excludes from the latest stable release URL.
+The signing key stays in the release Keychain. The workflow creates a draft,
+then a local signing step binds the reviewed archive and its version to the feed.
+
+Both automatic checks and automatic installation require consent. Engine
+updates use their own schedule and trust policy. Developer ID signing and
+notarization remain separate requirements for the stable release (ADR-010).

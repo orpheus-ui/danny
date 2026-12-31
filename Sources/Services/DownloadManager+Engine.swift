@@ -4,44 +4,86 @@ import Foundation
 
 /// What Danny asks yt-dlp before a download: the link's details, and the tools' versions.
 extension DownloadManager {
+    /// Fails the item with install steps when yt-dlp can't be found.
+    func engineIsInstalled(for itemID: UUID) -> Bool {
+        guard !binaries.ytdlp.fileExistsAsExecutable else { return true }
+        fail(
+            itemID: itemID,
+            message: """
+            yt-dlp not found. Install with `brew install yt-dlp ffmpeg` \
+            or run scripts/fetch-dependencies.sh.
+            """,
+        )
+        return false
+    }
+
     func toolVersions() async -> String {
-        async let ytdlpVersion = client.version(binaries: binaries)
+        guard !activity.installingUpdate else { return "" }
+        let ytdlpVersion = await activity.checkVersion(client: client, binaries: binaries)
         let ffmpegInstalled = binaries.ffmpegDirectory != nil
-        let ytdlpText = await (ytdlpVersion) ?? "not found"
+        let ytdlpText = ytdlpVersion ?? "not found"
         return "yt-dlp \(ytdlpText) · ffmpeg \(ffmpegInstalled ? "found" : "missing")"
     }
 
     /// Probes signed out first where the site prefers it, and again signed in when the
     /// link asks for it. `cookies` ends as the set the download uses.
-    func probe(itemID: UUID, url: URL, signedIn cookies: inout [String]) async throws -> VideoMetadata? {
+    func probe(
+        itemID: UUID,
+        url: URL,
+        signedIn cookies: inout [String],
+        preset: QualityPreset,
+    ) async throws -> VideoMetadata? {
         let signedIn = cookies
         cookies = Self.firstTryCookies(for: url, signedIn: signedIn)
         do {
-            return try await probe(itemID: itemID, url: url, cookies: cookies)
+            return try await probe(itemID: itemID, url: url, cookies: cookies, preset: preset)
         } catch let error as YTDLPError where cookies != signedIn && DownloadItem.asksForSignIn(error.message) {
             cookies = signedIn
-            return try await probe(itemID: itemID, url: url, cookies: cookies)
+            return try await probe(itemID: itemID, url: url, cookies: cookies, preset: preset)
         }
     }
 
     /// Reads the link's details and puts them on the card. With the quality known,
     /// the probe lists the very files the download fetches. Nil when the card was
     /// cancelled or removed meanwhile.
-    func probe(itemID: UUID, url: URL, cookies: [String]) async throws -> VideoMetadata? {
+    func probe(itemID: UUID, url: URL, cookies: [String], preset: QualityPreset) async throws -> VideoMetadata? {
         let item = items.first(where: { $0.id == itemID })
-        let preset = item?.quality ?? settings.quality.choice
-        let presetArguments = item?.run?.format
-            ?? preset.map { QualitySelection.arguments(for: $0, format: settings.format) } ?? []
-        let arguments = await youTubeTokens.arguments(cookies + presetArguments, for: url)
-        let metadata = try await client.probe(url: url, binaries: binaries, extraArguments: arguments)
+        let choice = item?.quality ?? preset.quality.choice
+        let presetArguments = item?.run?.format ?? choice.map { preset.arguments(for: $0) } ?? []
+        // Some sites only enumerate captions on request. Simulation keeps this
+        // metadata lookup from writing a sidecar before a language is chosen.
+        let wantsCaptions = item?.subtitleSelection
+            .map { !$0.isEmpty } ?? (settings.askForSubtitles && item?.run == nil)
+        let discovery = choice != .audio && wantsCaptions && item?.clip == nil
+            ? ["--simulate", "--write-subs", "--write-auto-subs"] : []
+        let selection = item?.clip?.selection(presetArguments) ?? presetArguments
+        let options = selection + discovery + (item?.playlistArguments ?? [])
+        let arguments = await youTubeTokens.arguments(cookies + options, for: url)
+        var metadata = try await client.probe(url: url, binaries: binaries, extraArguments: arguments)
         guard !Task.isCancelled, items.contains(where: { $0.id == itemID && $0.status == .resolving })
         else { return nil }
+        try item?.clip?.validate(metadata, hasFFmpeg: binaries.ffmpegDirectory != nil)
+        if let clip = item?.clip {
+            let options = clip.arguments + SystemProxy.current() + YTDLPClient.limitRateArguments(settings.speedLimit)
+            try ClipRange.checkTransport(options)
+            if let previous = item?.videoID, previous != metadata.id {
+                throw YTDLPError(message: "This link now points to a different video. Add a new clip.")
+            }
+            metadata.restrictToClipFormats()
+        }
+        if let listing = metadata.collection {
+            try offerCollection(listing, for: itemID)
+            return nil
+        }
+        if item?.playlistIndex != nil, item?.collectionEntryID != metadata.id {
+            throw YTDLPError(message: "This collection changed. Add its link again and choose the video.")
+        }
         // One change to the list, not one per field.
         updateItem(itemID) {
             $0.title = metadata.title.isEmpty ? $0.title : metadata.title
             $0.videoID = metadata.id
             $0.resolution = metadata.resolutionLabel
-            $0.totalBytes = metadata.filesizeApprox
+            $0.totalBytes = $0.clip == nil ? metadata.filesizeApprox : nil
             $0.thumbnailURL = metadata.thumbnail.flatMap(URL.init(string:))
         }
         saveSoon()

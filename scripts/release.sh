@@ -23,30 +23,72 @@ notarizing() { [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_KEY_PATH:-}" ] && [
 
 cmd_version() { version; }
 
+# Verify the app both before signing and after extracting the distributable ZIP.
+verify_sparkle() {
+  local app="$1" info="$1/Contents/Info.plist" binary archs key value
+  local framework="$app/Contents/Frameworks/Sparkle.framework/Versions/Current"
+  for binary in "$app/Contents/MacOS/$APP_NAME" "$framework/Sparkle" "$framework/Autoupdate" \
+    "$framework/Updater.app/Contents/MacOS/Updater" \
+    "$framework/XPCServices/Installer.xpc/Contents/MacOS/Installer" \
+    "$framework/XPCServices/Downloader.xpc/Contents/MacOS/Downloader"; do
+    [ -x "$binary" ] || { echo "✗ Missing executable: $binary" >&2; exit 1; }
+    archs=$(lipo -archs "$binary")
+    [[ $archs == *arm64* && $archs == *x86_64* ]] || { echo "✗ Not universal: $binary" >&2; exit 1; }
+  done
+  otool -L "$app/Contents/MacOS/$APP_NAME" | grep -F '@rpath/Sparkle.framework/' >/dev/null || {
+    echo "✗ $APP_NAME does not link to the embedded Sparkle framework" >&2
+    exit 1
+  }
+  cmp build/Sparkle/Sparkle-LICENSE.txt "$app/Contents/Resources/Sparkle-LICENSE.txt"
+  for key in SUFeedURL SUPublicEDKey; do
+    value=$(plutil -extract "$key" raw -expect string -o - "$info")
+    [ -n "$value" ] || { echo "✗ Missing $key" >&2; exit 1; }
+  done
+  for key in SURequireSignedFeed SURequireFeedBundleIdentifier SUVerifyUpdateBeforeExtraction; do
+    value=$(plutil -extract "$key" raw -expect bool -o - "$info")
+    [ "$value" = true ] || { echo "✗ Expected $key enabled" >&2; exit 1; }
+  done
+  for key in SUEnableAutomaticChecks SUAutomaticallyUpdate SUAllowsKeyRotationBeforeExtraction \
+    SUEnableSystemProfiling SUSendProfileInfo; do
+    value=$(plutil -extract "$key" raw -expect bool -o - "$info")
+    [ "$value" = false ] || { echo "✗ Expected $key disabled" >&2; exit 1; }
+  done
+}
+
 # Universal Release build. The build number is the commit count, so it only grows.
 cmd_build() {
-  xcodegen generate --quiet
+  make project
   rm -rf "$OUT" && mkdir -p "$OUT"
   xcodebuild -project Danny.xcodeproj -scheme Danny -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath "$DERIVED" \
     CURRENT_PROJECT_VERSION="$(git rev-list --count HEAD)" \
     CODE_SIGNING_ALLOWED=NO build | { command -v xcbeautify >/dev/null && xcbeautify --quiet || cat; }
   cp -R "$DERIVED/Build/Products/Release/$APP_NAME.app" "$APP"
+  verify_sparkle "$APP"
   echo "✓ Built $APP_NAME $(version) ($(lipo -archs "$APP/Contents/MacOS/$APP_NAME"))"
 }
 
-# Inside-out: bundled helpers first (with their own entitlements), then the app.
-# Hardened runtime is required for notarization.
+# Only Developer ID builds have a team ID for hardened runtime library validation.
 cmd_sign() {
-  local identity="-" timestamp="--timestamp=none"
-  if signed; then identity="$DEVELOPER_ID" timestamp="--timestamp"; fi
-  local helper
+  local args=(--force --timestamp=none --sign -)
+  if signed; then args=(--force --timestamp --sign "$DEVELOPER_ID"); fi
+  local helper framework="$APP/Contents/Frameworks/Sparkle.framework"
+  local current="$framework/Versions/Current"
   for helper in "$APP"/Contents/Resources/bin/*; do
     [ -f "$helper" ] && [ -x "$helper" ] || continue
-    codesign --force --options runtime "$timestamp" --sign "$identity" \
-      --entitlements scripts/helper.entitlements "$helper"
+    codesign "${args[@]}" --options runtime --entitlements scripts/helper.entitlements "$helper"
+    codesign -dv "$helper" 2>&1 | grep -E 'flags=.*runtime' >/dev/null || {
+      echo "✗ Hardened runtime missing from $helper" >&2; exit 1
+    }
   done
-  codesign --force --options runtime "$timestamp" --sign "$identity" "$APP"
+  if signed; then args+=(--options runtime); fi
+  # Sign inside out. Sparkle's helpers retain their own entitlements.
+  for helper in "$current/Autoupdate" "$current/Updater.app" \
+    "$current/XPCServices/Installer.xpc" "$current/XPCServices/Downloader.xpc"; do
+    codesign "${args[@]}" --preserve-metadata=entitlements "$helper"
+  done
+  codesign "${args[@]}" "$framework"
+  codesign "${args[@]}" "$APP"
   codesign --verify --deep --strict "$APP"
   if signed; then echo "✓ Signed with Developer ID"; else echo "⚠ Ad-hoc signed (no DEVELOPER_ID)"; fi
 }
@@ -82,7 +124,9 @@ cmd_package() {
   ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/$APP_NAME-$v.zip"
   stage="$OUT/dmg"
   rm -rf "$stage" && mkdir -p "$stage"
-  cp -R "$APP" "$stage/"
+  ditto -x -k "$OUT/$APP_NAME-$v.zip" "$stage"
+  verify_sparkle "$stage/$APP_NAME.app"
+  codesign --verify --deep --strict "$stage/$APP_NAME.app"
   ln -s /Applications "$stage/Applications"
   hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$stage" -fs APFS -format ULFO -ov "$dmg"
   rm -rf "$stage"

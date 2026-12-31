@@ -12,6 +12,10 @@ struct MainWindow: View {
     @State private var showConsentAlert = false
     @State private var pendingSnifferURL: URL?
     @State private var manualURL = ""
+    @State private var audioPasteRequested = false
+    @State private var audioPaste: AudioPaste?
+    @State private var collectionPrompt: CollectionPrompt?
+    @State private var invalidAudioLink = false
     @State private var isSearching = false
     @State private var isDropTargeted = false
     /// The card the keys act on: clicked, or moved to with the arrow keys. Shown by its stroke.
@@ -27,6 +31,15 @@ struct MainWindow: View {
         }
         .ignoresSafeArea()
         .trackingWindowVisibility()
+        .focusedSceneValue(\.pasteAudio, audioShortcut)
+        .onChange(of: audioPasteRequested) { pasteAsAudio() }
+        .sheet(item: $audioPaste) { PasteAudioSheet(request: $0) }
+        .modifier(CollectionSheets(prompt: $collectionPrompt, canPresent: canPresentSheet))
+        .alert("No web link on the clipboard", isPresented: $invalidAudioLink) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Copy an HTTP or HTTPS link, then choose Paste as Audio again.")
+        }
         .alert("Open the capture browser?", isPresented: $showConsentAlert) {
             Button("Open Browser") {
                 settings.browserConsentGiven = true
@@ -45,8 +58,8 @@ struct MainWindow: View {
             """)
         }
         .sheet(isPresented: $manager.pendingManualAdd) {
-            AddURLSheet(url: $manualURL) { url in
-                _ = manager.add(url: url)
+            AddURLSheet(url: $manualURL) { url, preset, clip in
+                _ = manager.add(url: url, qualityOverride: preset, clip: clip)
                 manualURL = ""
             }
         }
@@ -194,7 +207,9 @@ struct MainWindow: View {
                 sortOrder: $manager.sortOrder,
                 onBrowser: { requestBrowser(url: nil) },
                 onPaste: pasteFromClipboard,
+                onPasteAudio: pasteAsAudio,
                 onEnterURL: { manager.pendingManualAdd = true },
+                onFollowing: { manager.pendingFollowing = true },
                 activity: { QueueActivity.of(manager.itemsWithProgress) },
                 canPauseAll: manager.canPauseAll,
                 canResumeAll: manager.canResumeAll,
@@ -222,6 +237,8 @@ struct MainWindow: View {
             isSelected: selection == item.id,
             onSignIn: signInAction(for: item),
             onChoose: { manager.choose(id: item.id, choice: $0) },
+            onChooseSubtitles: { manager.chooseSubtitles(id: item.id, tracks: $0) },
+            onChooseVideos: collectionAction(for: item),
             onResolveExisting: { manager.resolveExisting(id: item.id, with: $0) },
             onKeepExisting: {
                 manager.keepExisting(id: item.id)
@@ -257,10 +274,36 @@ struct MainWindow: View {
         guard let url = LinkIntake.pasteboardLink() else { return }
         manager.add(url: url)
     }
+
+    /// Only the front download window owns the shortcut. Leave it to the
+    /// text editor while typing, and keep it out of sheets and Quick Look.
+    private var audioShortcut: Binding<Bool>? {
+        guard canPresentSheet, !isSearching || listFocused else { return nil }
+        return $audioPasteRequested
+    }
+
+    private var canPresentSheet: Bool {
+        collectionPrompt == nil && audioPaste == nil && !invalidAudioLink && !manager.pendingManualAdd
+            && !manager.pendingFollowing && !showConsentAlert && previewURL == nil
+    }
+
+    private func pasteAsAudio() {
+        guard canPresentSheet else { return }
+        guard let request = AudioPaste(url: LinkIntake.pasteboardLink(), defaults: settings.qualityPreset) else {
+            invalidAudioLink = true
+            return
+        }
+        audioPaste = request
+    }
 }
 
 /// The list's keys: they act on the selected card.
 private extension MainWindow {
+    func collectionAction(for item: DownloadItem) -> (() -> Void)? {
+        guard item.status == .choosing, let listing = manager.collections[item.id] else { return nil }
+        return { collectionPrompt = CollectionPrompt(id: item.id, listing: listing, source: item.sourceURL) }
+    }
+
     var selectedItem: DownloadItem? {
         manager.visibleItems.first { $0.id == selection }
     }
@@ -286,6 +329,10 @@ private extension MainWindow {
     }
 
     func openSelected() -> KeyPress.Result {
+        if let item = selectedItem, let choose = collectionAction(for: item) {
+            choose()
+            return .handled
+        }
         guard let item = selectedItem, item.fileURL != nil else { return .ignored }
         manager.open(id: item.id)
         return .handled

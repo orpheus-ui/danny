@@ -14,15 +14,17 @@ struct NetworkTests {
         init(isMetered: Bool) { self.isMetered = isMetered }
     }
 
-    /// Records each download's extra arguments.
+    /// Records the probe and download arguments separately.
     final class RecordingEngine: DownloadEngine {
+        let probes = Mutex<[[String]]>([])
         let arguments = Mutex<[[String]]>([])
 
         @concurrent
-        func probe(url _: URL, binaries _: YTDLPClient.Binaries, extraArguments _: [String]) async throws
+        func probe(url _: URL, binaries _: YTDLPClient.Binaries, extraArguments: [String]) async throws
             -> VideoMetadata
         {
-            try JSONDecoder().decode(VideoMetadata.self, from: Data(#"{"id":"abc","title":"Clip"}"#.utf8))
+            probes.withLock { $0.append(extraArguments) }
+            return try JSONDecoder().decode(VideoMetadata.self, from: Data(#"{"id":"abc","title":"Clip"}"#.utf8))
         }
 
         @concurrent

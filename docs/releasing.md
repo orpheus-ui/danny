@@ -27,13 +27,15 @@ it are ADR-010…012 in [decisions.md](decisions.md).
    It merges with a **merge commit** (the ruleset allows nothing else on `main`).
 3. **The Release workflow** builds a universal app, signs, notarizes, packages a DMG
    and a zip, and opens a **draft** GitHub Release with notes and SHA-256 checksums.
-4. **Review the draft** — download the DMG, open it on a clean Mac if you can — then
-   **Publish**. Publishing creates the `v0.2.0` tag.
-5. **Homebrew**: bump the cask (below).
+4. **Review the draft** and [sign the update](#in-app-updates). Confirm the
+   notes and checksums, test the DMG and ZIP and attach the signed appcast.
+5. **Publish** the release to create its tag. Verify the public ZIP, then
+   publish the signed feed as described below.
+6. **Homebrew**: bump the cask once the tap exists.
 
-`make package` runs step 3's build locally (unsigned) into `build/release/`. PRs that
-touch the pipeline run it as a dry run; *Actions → Release → Run workflow* does a
-full dry run, including notarization when the secrets exist.
+`make package` runs the build locally in `build/release/`. Pull requests that
+touch the pipeline and manual runs are ad-hoc dry runs. Only a push to `main`
+can use Apple signing credentials.
 
 ## Signing and notarization
 
@@ -54,10 +56,11 @@ Actions*). The workflow picks them up automatically; nothing else changes.
 | `NOTARY_KEY_ID` | that key's ID |
 | `NOTARY_ISSUER_ID` | the issuer ID shown above the keys list |
 
-Everything is hardened-runtime signed, inside out: the bundled `yt-dlp`, `ffmpeg` and
-`ffprobe` first (with `scripts/helper.entitlements`, because yt-dlp is a PyInstaller build
-that loads its own Python libraries), then the app, then the DMG. With the notary key as
-well, the app and the DMG are notarized and stapled, so they open offline.
+The download tools use the hardened runtime in both configurations.
+`scripts/helper.entitlements` lets yt-dlp load its bundled Python libraries.
+The app and Sparkle components are signed inside out. Developer ID builds
+also enable the hardened runtime for these components. With the notary key,
+the app and DMG are notarized and stapled so they can open offline.
 
 ## Bundled tools
 
@@ -89,7 +92,7 @@ Only needed once per installed version. (Right-click → Open no longer skips th
 on current macOS.) Terminal alternative:
 `xattr -dr com.apple.quarantine /Applications/Danny.app`.
 
-Checksums for every file are in `SHA256SUMS.txt` on the release:
+Checksums for the DMG and ZIP are in `SHA256SUMS.txt` on the release:
 `shasum -a 256 -c SHA256SUMS.txt`.
 
 ## Homebrew
@@ -99,7 +102,7 @@ Checksums for every file are in `SHA256SUMS.txt` on the release:
 - A public repo `orpheus-ui/homebrew-tap` with `Casks/danny.rb`; users run
   `brew install --cask orpheus-ui/tap/danny`.
 - The cask points at the release zip, pins its SHA-256, and declares
-  `depends_on macos: ">= :tahoe"`, `auto_updates true` (once Sparkle lands), and a
+  `depends_on macos: ">= :tahoe"`, `auto_updates true`, and a
   `zap` stanza for `~/Library/Application Support/Danny` and the preferences file.
 - After each published release, the Release workflow bumps the cask (version + hash)
   with a token scoped to the tap repo — added once the tap exists.
@@ -111,14 +114,40 @@ notarized app (Homebrew's official casks must pass Gatekeeper) and a project not
 enough to meet their acceptance criteria (stars/forks/watchers). Once accepted,
 Homebrew's autobump updates it and the tap cask is retired.
 
-## Auto-updates (Sparkle) — planned
+## In-app updates
 
-In-app updates use [Sparkle](https://sparkle-project.org): the app reads an
-`appcast.xml` feed (published with each release), downloads the zip, verifies its
-EdDSA signature, and installs it. It works for unsigned builds too, but without a
-stable Developer ID signature macOS forgets per-app permissions after each update.
+The app uses [Sparkle](https://sparkle-project.org/documentation/) and requires
+a signed feed and ZIP. The public key is `SUPublicEDKey` in `project.yml`.
+Keep the matching private key in the login Keychain under the Sparkle account
+`app.danny.desktop.sparkle`. Keep an encrypted backup offline. Losing the
+key can require a manual reinstall. The build workflow needs no update key.
 
-One-time setup: generate the EdDSA key pair with Sparkle's
-`generate_keys` (stored in the login Keychain), put the **public** key in the app,
-export the **private** key into the `SPARKLE_PRIVATE_KEY` secret, and keep a backup —
-losing it means existing installs can't verify future updates.
+For a new distribution, `scripts/fetch-sparkle.sh` installs the pinned tools.
+`build/Sparkle/bin/generate_keys --account app.danny.desktop.sparkle` looks
+up the public key or creates a pair. Confirm the existing public key with
+`-p` before signing. Never replace a deployed key casually.
+
+1. Use the reviewed release commit, a clean working tree and the exact draft
+   artifacts. Confirm the workflow ran for that commit. Download the ZIP, DMG
+   and `SHA256SUMS.txt` to a new folder. Verify `shasum -a 256 -c SHA256SUMS.txt`
+   in that folder. Check the bundle identity, versions, nested signatures and
+   provenance of the files. A matching checksum alone cannot establish origin.
+2. From the project root, give the script the path to the final ZIP and the
+   commit count of the release commit. Use the downloaded draft in a fresh
+   directory, and compare the hashes against the main workflow log. For
+   example, with the release commit checked out and `DRAFT` set to that directory:
+   ```bash
+   build=$(git rev-list --count HEAD)
+   scripts/sign-update.py sign "$DRAFT/Danny-0.2.0.zip" "$build"
+   scripts/sign-update.py verify "$DRAFT/Danny-0.2.0.zip" "$build"
+   ```
+   Signing verifies the app, signs the exact ZIP, creates `appcast.xml` beside
+   it and signs that file. Both commands check the signatures using the public
+   key. Verification also checks the download URL, bundle identifier, size and
+   version. The build must be higher than the previous feed's build.
+3. Attach `appcast.xml` to the draft and publish the release. Check the public
+   download URL and verify the downloaded ZIP and appcast again. Only then
+   commit the same XML bytes as `appcast.xml` on the dedicated `appcast` branch.
+   Its raw URL is `SUFeedURL`. Never edit the XML after signing.
+4. Fetch the public feed and verify it again. Try Check for Updates on a prior
+   updater-enabled build. The v0.1.0 preview needs a manual upgrade.

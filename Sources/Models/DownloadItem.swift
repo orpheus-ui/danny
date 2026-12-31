@@ -1,9 +1,9 @@
 import Foundation
 
-enum ItemStatus: String, Codable, Comparable {
+enum ItemStatus: String, CaseIterable, Codable, Comparable {
     case queued
     case resolving
-    /// Waiting for the user to pick a quality on the card.
+    /// Waiting for a quality, subtitle or collection choice.
     case choosing
     /// Waiting for the user: a file of this video is already in the folder.
     case existing
@@ -59,11 +59,38 @@ struct DownloadItem: Identifiable, Codable, Hashable {
     var addedAt: Date
     /// The site's id for the video, from the probe; names its files `… [id].ext`.
     var videoID: String?
-    /// The quality picked for this item; nil follows the setting.
+    /// A chosen entry must resolve to one video, never another collection.
+    var collectionEntryID: String?
+    /// Some multi-video posts expose only the parent's stable URL.
+    var playlistIndex: Int?
+    var playlistArguments: [String] {
+        playlistIndex.map { ["--playlist-items", String($0)] } ?? []
+    }
+
+    /// The post may change while this process waits for a sibling to finish.
+    /// Quote the ID as a literal and escape yt-dlp's filter separator.
+    var playlistDownloadArguments: [String] {
+        let expected = clip == nil ? (playlistIndex == nil ? nil : collectionEntryID) : videoID
+        guard let expected else { return [] }
+        let literal = expected.replacingOccurrences(of: "&", with: "\\&")
+            .replacingOccurrences(of: "'", with: "\\'")
+        return playlistArguments + ["--match-filters", "id = '\(literal)'"]
+    }
+
+    /// A one-off selection in Enter URL. Older items and ordinary paste or drop follow the default.
+    var qualityOverride: QualityPreset?
+    var clip: ClipRange?
+    /// The choice made on an Ask each time card.
     var quality: QualityChoice?
     /// While choosing: the options on the card, and when the default starts.
     var qualityOptions: [QualityOption]?
     var choiceDeadline: Date?
+    /// Only while the card is asking which captions to save.
+    var subtitleOptions: [SubtitleTrack]?
+    /// Nil until answered. An empty list means the user chose to skip subtitles.
+    var subtitleSelection: [SubtitleTrack]?
+    /// Retry can reuse completed captions under this run's exact output template.
+    var subtitleRetryTemplate: String?
     /// What to do when the file is already there; nil follows the setting.
     var existingFilePolicy: ExistingFilePolicy?
     /// While `.existing`: the file found and its resolution, when known.
@@ -147,10 +174,11 @@ enum ClipboardPolicy: String, CaseIterable, Identifiable {
 
 /// The destination and format a download started with. Resume reuses them whatever the
 /// settings say by then, so yt-dlp continues its `.part` files instead of starting over.
-struct DownloadRun: Codable, Hashable {
+nonisolated struct DownloadRun: Codable, Hashable, Sendable {
     var directory: URL
-    /// The format selection, and the `-o` (folder, name template, " (2)" suffix).
+    /// Stream selection reused by the probe and the download.
     var format: [String]
+    /// Naming, destination and any download-only postprocessing.
     var output: [String]
 }
 

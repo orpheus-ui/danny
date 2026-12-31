@@ -6,48 +6,106 @@ import Foundation
 extension DownloadManager {
     /// Before a download: extra arguments for where the file goes and what it is called,
     /// or nil when the card now asks what to do with the file already there.
-    func existingFileCheck(for itemID: UUID, videoID: String, choice: QualityChoice) async throws -> [String]? {
-        guard let item = items.first(where: { $0.id == itemID }) else { return [] }
-        let url = item.sourceURL
-        guard let existing = existingFile(id: videoID, audio: choice == .audio, url: url)
-        else { return outputArguments(for: url) }
+    func existingFileCheck(
+        for itemID: UUID, videoID: String, choice: QualityChoice, in directory: URL, subtitles: Bool = false,
+    ) async throws -> [String]? {
+        guard !Task.isCancelled, let item = items.first(where: { $0.id == itemID }) else { return nil }
+        let audio = choice == .audio
+        func output(keepBoth: Bool = false, replacing suffixToReuse: String? = nil) async throws -> [String] {
+            var suffix = suffixToReuse ?? ""
+            // Only a confirmed replacement may refresh an existing caption.
+            // Retry reuses the sidecars of its previous attempt.
+            let template = settings.filenameTemplate
+            let base = directory.appendingPathComponent(template.ytdlp).path
+            let retry = item.subtitleRetryTemplate.flatMap { $0.hasPrefix(base) ? $0 : nil }
+            let protectSubtitles = subtitles && (suffixToReuse == nil || retry != nil)
+            if suffix.isEmpty, audio || keepBoth || protectSubtitles {
+                let languages = protectSubtitles ? item.subtitleSelection?.map(\.language) ?? [] : []
+                suffix = await ExistingFiles.availableSuffix(
+                    id: videoID, in: directory, keepBoth: keepBoth, subtitleLanguages: languages, retryTemplate: retry,
+                )
+            }
+            try Task.checkCancellation()
+            let destination = audio ? AudioWorkspace(in: directory, id: itemID).folder : directory
+            var arguments = YTDLPClient.outputArguments(
+                in: destination,
+                template: template,
+                suffix: suffix, clip: item.clip,
+            )
+            if protectSubtitles || (audio && (item.existingFilePolicy ?? settings.existingFiles) == .keepBoth) {
+                arguments.append("--no-overwrites")
+            }
+            return arguments
+        }
+        let existing: URL
+        if item.existingFilePolicy == .replace {
+            // A card's Replace authorizes only the file shown, and only once.
+            updateItem(itemID) {
+                $0.existingFilePolicy = nil
+                $0.existingFile = nil
+            }
+            guard let path = item.existingFile?.path, path.hasPrefix("/") else { throw Self.changedFile }
+            existing = URL(fileURLWithPath: path)
+        } else if let match = existingFile(id: videoID, audio: audio, url: item.sourceURL) {
+            existing = match
+        } else {
+            return try await output()
+        }
         switch item.existingFilePolicy ?? settings.existingFiles {
         case .replace:
-            // Two sites can use the same video ID: only a file the history ties to this
-            // link's site goes to the Trash on its own. Any other is asked about.
-            if item.existingFilePolicy == nil, await !downloadedFromSameSite(existing, as: item) {
-                await askAboutExisting(itemID, file: existing)
-                return nil
-            }
-            // The history check awaited: a cancel since then keeps the old file.
-            guard !Task.isCancelled else { return nil }
-            do {
-                try moveToTrash(existing)
-            } catch {
-                throw YTDLPError(message: "Danny couldn't move the old file to the Trash.")
-            }
-            return outputArguments(for: url)
+            guard let suffix = try await replaceExisting(existing, for: item, videoID: videoID, audio: audio)
+            else { return nil }
+            return try await output(replacing: suffix)
         case .keepBoth:
-            let suffix = ExistingFiles.keepBothSuffix(id: videoID, in: downloadDirectory(for: url))
-            return outputArguments(for: url, suffix: suffix)
+            return try await output(keepBoth: true)
         case .ask:
             await askAboutExisting(itemID, file: existing)
             return nil
         }
     }
 
+    private static var changedFile: YTDLPError {
+        YTDLPError(message: "The selected file changed or moved. Retry to check the destination again.")
+    }
+
+    private func replaceExisting(
+        _ file: URL, for item: DownloadItem, videoID: String, audio: Bool,
+    ) async throws -> String? {
+        // Automatic replacement still needs the history to confirm the site.
+        if item.existingFilePolicy == nil, await !downloadedFromSameSite(file, as: item) {
+            await askAboutExisting(item.id, file: file)
+            return nil
+        }
+        guard !Task.isCancelled, let current = items.first(where: { $0.id == item.id }),
+              current.status == .queued || current.status == .resolving else { return nil }
+        // Validate after the history check and immediately before moving the file.
+        let root = outputDirectory.resolvingSymlinksInPath()
+        let parent = file.deletingLastPathComponent().resolvingSymlinksInPath()
+        let kinds = audio ? ExistingFiles.audioExtensions : ExistingFiles.videoExtensions
+        let stem = file.deletingPathExtension().lastPathComponent
+        guard current.outputID == videoID,
+              parent.path == root.path || parent.deletingLastPathComponent().path == root.path,
+              directories(for: current.sourceURL).contains(where: { $0.resolvingSymlinksInPath().path == parent.path }),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              kinds.contains(file.pathExtension.lowercased()),
+              let marker = stem.range(of: "[\(ExistingFiles.filenameID(videoID))]", options: .backwards)
+        else { throw Self.changedFile }
+        let suffix = String(stem[marker.upperBound...])
+        guard suffix.isEmpty || suffix.wholeMatch(of: #/ \([0-9]+\)/#) != nil else { throw Self.changedFile }
+        do {
+            try moveToTrash(file)
+        } catch {
+            throw YTDLPError(message: "Danny couldn't move the old file to the Trash.")
+        }
+        return suffix
+    }
+
+    var outputDirectory: URL { settings.downloadDirectory }
+
     /// Where a link's file goes: the chosen folder, or the site's folder inside it.
     func downloadDirectory(for url: URL) -> URL {
         SiteFolder.directory(for: url, in: outputDirectory, perSite: settings.folderPerSite)
-    }
-
-    /// The `-o` for a link's file, named by the chosen template.
-    func outputArguments(for url: URL, suffix: String = "") -> [String] {
-        YTDLPClient.outputArguments(
-            in: downloadDirectory(for: url),
-            template: settings.filenameTemplate,
-            suffix: suffix,
-        )
     }
 
     /// Where files of this link's video may be, the one a download goes to first: then the
@@ -100,7 +158,7 @@ extension DownloadManager {
         guard policy != .ask, items.contains(where: { $0.id == id && $0.status == .existing }) else { return }
         updateItem(id) {
             $0.existingFilePolicy = policy
-            $0.existingFile = nil
+            if policy != .replace { $0.existingFile = nil }
             $0.run = nil
             $0.status = .queued
         }
@@ -114,6 +172,15 @@ extension DownloadManager {
         guard let item = items.first(where: { $0.id == itemID }) else { return }
         if let skipped = item.existingFile {
             await askAboutExisting(itemID, file: URL(fileURLWithPath: skipped.path))
+            return
+        }
+        // A match filter can skip a reordered clip and still exit successfully.
+        if item.clip != nil, path == nil {
+            fail(itemID: itemID, message: ClipRange.unsupported)
+            return
+        }
+        if item.playlistIndex != nil, path == nil {
+            fail(itemID: itemID, message: "This collection changed. Add its link again and choose the video.")
             return
         }
         updateItem(itemID) {
@@ -130,15 +197,28 @@ extension DownloadManager {
     /// card's run is stopped first; yt-dlp gets a moment to exit before its files go,
     /// also when a Pause just stopped it and no run is left to wait for.
     func removePartials(of item: DownloadItem, after run: Task<Void, Never>?) {
-        guard let videoID = item.videoID else { return }
+        guard let videoID = item.outputID else { return }
         // The run's own folder too: the settings may have moved on since it started.
         let folders = (item.run.map { [$0.directory] } ?? []) + directories(for: item.sourceURL)
-        Task {
+        activity.track { [self] in
             await run?.value
             try? await Task.sleep(for: .seconds(1))
+            // A paused clip starts from its selected time again. Its old FFmpeg output cannot resume.
+            let active = items.filter {
+                let stopped = $0.status == .paused || (activity.quitting && $0.status == .queued)
+                return $0.status.isActive && !($0.clip != nil && stopped)
+            }
+            if let run = item.run, run.extractsAudio {
+                guard !active.contains(where: { $0.id == item.id }) else { return }
+                let shared = active.contains { $0.outputID == videoID }
+                await run.removeAudioPartials(for: LegacyAudioSource(item), shared: shared)
+                return
+            }
             // Another card for the same video (another link to it) may be using them.
-            guard !items.contains(where: { $0.videoID == videoID && $0.status.isActive }) else { return }
+            guard !active.contains(where: { $0.outputID == videoID }) else { return }
             for file in folders.flatMap({ ExistingFiles.partials(id: videoID, in: $0) }) {
+                // Direct clips use a single FFmpeg writer, never intermediate merge tracks.
+                if item.clip != nil, !file.pathExtension.lowercased().hasPrefix("part") { continue }
                 try? FileManager.default.removeItem(at: file)
             }
         }

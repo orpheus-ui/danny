@@ -136,6 +136,11 @@ extension DownloadManager {
             await askAboutExisting(itemID, file: URL(fileURLWithPath: skipped.path))
             return
         }
+        // A match filter can skip a reordered clip and still exit successfully.
+        if item.playlistIndex != nil, path == nil {
+            fail(itemID: itemID, message: "This collection changed. Add its link again and choose the video.")
+            return
+        }
         updateItem(itemID) {
             $0.status = .finished
             $0.fractionCompleted = 1

@@ -142,7 +142,8 @@ private nonisolated struct FlatEntry: Decodable {
     }
 
     var stableID: String? {
-        guard let id = id?.trimmed, !id.contains("://"), !id.contains("?") else { return nil }
+        guard let id = id?.trimmed, !id.contains("://"), !id.contains("?"),
+              id.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         return id
     }
 

@@ -246,10 +246,10 @@ final class DownloadManager {
                 endLiveProgress(itemID)
             }
         }
+        let selection = items[index].playlistDownloadArguments
         for try await event in client.downloadStream(
             url: url, into: items[index].run?.directory ?? downloadDirectory(for: url), binaries: binaries,
-            extraArguments: arguments + items[index].playlistArguments + YTDLPClient
-                .limitRateArguments(settings.speedLimit),
+            extraArguments: arguments + selection + YTDLPClient.limitRateArguments(settings.speedLimit),
         ) {
             try Task.checkCancellation()
             guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }

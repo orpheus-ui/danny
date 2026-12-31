@@ -11,8 +11,11 @@ struct CollectionQueueTests {
         let listing: CollectionListing
         let downloads = Mutex<[URL]>([])
         let indices = Mutex<[String]>([])
+        let filters = Mutex<[String]>([])
+        let skipOutput: Bool
 
-        init(entries: [CollectionEntry]) {
+        init(entries: [CollectionEntry], skipOutput: Bool = false) {
+            self.skipOutput = skipOutput
             listing = CollectionListing(title: "Workshop", entries: entries)
         }
 
@@ -38,6 +41,10 @@ struct CollectionQueueTests {
             url: URL, into directory: URL, binaries _: YTDLPClient.Binaries, extraArguments: [String],
         ) -> AsyncThrowingStream<DownloadEvent, Error> {
             downloads.withLock { $0.append(url) }
+            if let flag = extraArguments.firstIndex(of: "--match-filters") {
+                filters.withLock { $0.append(extraArguments[flag + 1]) }
+            }
+            if skipOutput { return AsyncThrowingStream { $0.finish() } }
             if let flag = extraArguments.firstIndex(of: "--playlist-items") {
                 indices.withLock { $0.append("download-" + extraArguments[flag + 1]) }
             }
@@ -187,6 +194,18 @@ struct CollectionQueueTests {
         try await settle { manager.activeCount == 0 }
         #expect(manager.items.map(\.status) == [.finished, .finished, .failed])
         #expect(engine.indices.withLock { $0 } == ["probe-1", "probe-2", "download-2", "probe-3", "download-3"])
+    }
+
+    @Test func `a post reordered after probing filters out the wrong clip and leaves a retryable card`() async throws {
+        let post = try url("list")
+        let entry = CollectionEntry(id: "clip-2", title: "Clip", url: post, playlistIndex: 2)
+        let engine = Engine(entries: [entry], skipOutput: true)
+        let manager = manager(engine)
+        manager.enqueue(manager.collectionItems([entry], preset: nil))
+        try await settle { manager.activeCount == 0 }
+        #expect(engine.filters.withLock { $0 } == ["id = 'clip-2'"])
+        #expect(manager.items.first?.status == .failed)
+        #expect(manager.items.first?.filePath == nil)
     }
 
     @Test func `duplicate checks ignore host case but preserve case-sensitive paths`() throws {

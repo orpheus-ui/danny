@@ -7,6 +7,7 @@ nonisolated struct DownloadReport {
     var completedTracks: [String] = []
     private let alreadySaved: Set<String>
     var artwork = ArtworkAttempt()
+    var sponsorBlock = SponsorBlockAttempt()
     private var writingSubtitles = false
     private var pendingError = false
 
@@ -20,6 +21,7 @@ nonisolated struct DownloadReport {
             return nil
         }
         artwork.observe(line)
+        if sponsorBlock.consumeLookupError(line) { return nil }
         if line.hasPrefix("TRACK:") {
             let path = String(line.dropFirst(6))
             guard !path.isEmpty, !SubtitleTrack.isSidecar(path), !alreadySaved.contains(path) else { return nil }

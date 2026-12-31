@@ -178,7 +178,7 @@ nonisolated struct YTDLPClient: Sendable {
     @concurrent
     private func runDownload(
         url: URL, into directory: URL, binaries: Binaries, extraArguments: [String],
-        alreadySaved: Set<String> = [],
+        alreadySaved: Set<String> = [], reusingMedia: Bool = false,
         onEvent: @escaping @Sendable (DownloadEvent) -> Void,
     ) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -216,7 +216,7 @@ nonisolated struct YTDLPClient: Sendable {
 
         try await Self.running(process) {
             for await line in stdout.lines {
-                if let event = report.read(line, staged: workspace != nil) {
+                if let event = report.read(line, staged: workspace != nil || reusingMedia) {
                     onEvent(event)
                 } else if line.hasPrefix("WARNING") {
                     // Kept in the system log: they explain thin format lists (`log show
@@ -228,6 +228,13 @@ nonisolated struct YTDLPClient: Sendable {
 
         try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
+            if let retry = report.sponsorBlock.retryArguments(for: extraArguments) {
+                try await runDownload(
+                    url: url, into: directory, binaries: binaries, extraArguments: retry,
+                    reusingMedia: report.sponsorBlock.receivedMedia, onEvent: onEvent,
+                )
+                return
+            }
             let completed = try report.recoverTracks(in: workspace)
             if let workspace, let retry = report.artwork.retryArguments(for: extraArguments, errors: report.errors) {
                 try workspace.clearForArtworkRetry()

@@ -38,8 +38,8 @@ Paste a link, watch it download, get a file. Native, light and private.
   draws only while something changes.
 - **At home on macOS.** SwiftUI and Liquid Glass, a menu-bar item, Quick Look, Dock
   progress, notifications and keyboard control.
-- **Private.** No accounts, no telemetry. Danny talks only to the sites you download
-  from, and to GitHub to check for a newer yt-dlp (you can turn that off).
+- **Private.** No accounts, no telemetry. You can turn off GitHub checks for a newer
+  yt-dlp. SponsorBlock lookups are off by default.
 - **Open source.** MIT licensed, built in the open.
 
 ## Features
@@ -65,6 +65,10 @@ Paste a link, watch it download, get a file. Native, light and private.
   Pick subtitle languages on the [video card](docs/screenshots/subs-choose.png)
   or skip them. Danny labels auto-generated captions and saves subtitle files
   beside the video.
+- **SponsorBlock** can skip sponsors on YouTube or mark them as chapters.
+  [Turning it on](docs/screenshots/after92-downloads.png) sends SponsorBlock the
+  first four characters of each video ID’s hash. When saving subtitles, Skip
+  marks chapters instead so the captions stay in sync.
 
 </td>
 <td width="50%" valign="top">

@@ -55,7 +55,7 @@ big-bang rewrites.
 
 - Leave every file you touch a little cleaner than you found it (in a separate
   commit when the cleanup is more than trivial).
-- Debt you find but don't fix goes into [backlog.md](backlog.md) §Debt with a
+- Debt you find but don't fix goes into [backlog.md](backlog.md) `Debt with a
   file reference, so it is visible and can be picked up as its own PR.
 - A lint waiver (`swiftlint:disable`) says why and when it goes away.
 - Dependencies point one way: views → core → system. See [architecture.md](architecture.md).
@@ -87,6 +87,8 @@ big-bang rewrites.
 - The bundled ffmpeg has its own check: `scripts/check-ffmpeg.sh` runs the commands
   yt-dlp gives ffmpeg on the synthetic files in `Tests/Fixtures/media`, and every
   build must pass it (ADR-013). Something new asked of ffmpeg gets a case there.
+- `scripts/check-sponsorblock.py Resources/bin` checks overlapping cuts, chapter
+  timing, caption files and lookup failures using a local server and synthetic media.
 
 ### Card snapshots
 

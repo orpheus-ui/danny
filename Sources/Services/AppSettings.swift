@@ -45,6 +45,7 @@ final class AppSettings {
         static let downloadsOnlyOnWiFi = "downloadsOnlyOnWiFi"
         static let askForSubtitles = "askForSubtitles"
         static let embedVideoChapters = "embedVideoChapters"
+        static let sponsorBlockMode = "sponsorBlockMode"
         static let speedMode = "speedMode"
         static let balancedLimit = "balancedLimit"
         static let backgroundLimit = "backgroundLimit"
@@ -151,6 +152,10 @@ final class AppSettings {
         didSet { defaults.set(embedVideoChapters, forKey: Key.embedVideoChapters) }
     }
 
+    var sponsorBlockMode: SponsorBlockMode {
+        didSet { defaults.set(sponsorBlockMode.rawValue, forKey: Key.sponsorBlockMode) }
+    }
+
     /// Applies to downloads that start after it changes; one already running keeps its limit.
     var speedMode: SpeedMode {
         didSet { defaults.set(speedMode.rawValue, forKey: Key.speedMode) }
@@ -233,6 +238,8 @@ final class AppSettings {
         downloadsOnlyOnWiFi = defaults.bool(forKey: Key.downloadsOnlyOnWiFi)
         askForSubtitles = defaults.bool(forKey: Key.askForSubtitles)
         embedVideoChapters = defaults.bool(forKey: Key.embedVideoChapters)
+        sponsorBlockMode = defaults.string(forKey: Key.sponsorBlockMode)
+            .flatMap(SponsorBlockMode.init(rawValue:)) ?? .off
         Self.migrateSpeedLimit(in: defaults)
         speedMode = defaults.string(forKey: Key.speedMode).flatMap(SpeedMode.init(rawValue:)) ?? .full
         balancedLimit = Self.storedLimit(Key.balancedLimit, for: .balanced, in: defaults)

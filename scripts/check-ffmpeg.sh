@@ -182,6 +182,12 @@ expect "convert a combined stream to MP3 at 192 kbps" converted.mp3 "audio:mp3" 
 expect "convert Opus to M4A at a chosen bitrate" converted.m4a "audio:aac" \
   -i "$MEDIA/audio-opus.webm" -vn -acodec aac -b:a 128k -bsf:a aac_adtstoasc
 
+# SponsorBlock stitches the intervals outside the sponsored segments.
+printf '%s\n' 'ffconcat version 1.0' "file 'merged.mp4'" 'outpoint 0.3' \
+  "file 'merged.mp4'" 'inpoint 0.6' > "$WORK/keep.ffconcat"
+expect "join intervals around a sponsor" kept.mp4 "video:h264 audio:aac" \
+  -f concat -safe 0 -i "$WORK/keep.ffconcat" -map 0 -c copy
+
 # Subtitles, metadata and chapters, and the timestamp fixup.
 expect "embed WebVTT subtitles into MP4" subtitled.mp4 "video:h264 audio:aac subtitle:mov_text" \
   -i "$WORK/merged.mp4" -i "$MEDIA/subtitles.vtt" "${copy[@]}" -c:s mov_text \

@@ -58,7 +58,14 @@ version: ## Set the app version: make version V=0.2.0
 
 changelog: ## Rewrite CHANGELOG.md for a release: make changelog V=0.2.0
 	@[ -n "$(V)" ] || { echo "usage: make changelog V=x.y.z"; exit 1; }
-	git cliff --tag "v$(V)" --output CHANGELOG.md
+	# Release tags live on main, outside development's first-parent history.
+	@set -eu; \
+	last=$$(git tag --list --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | head -1); \
+	test -n "$$last" || { echo "Fetch the release tags first"; exit 1; }; \
+	tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	git cliff "$$(git rev-list -n 1 "$$last")" --output "$$tmp"; \
+	git cliff "$$last..HEAD" --tag "v$(V)" --prepend "$$tmp"; \
+	cat "$$tmp" > CHANGELOG.md
 
 package: ## Local release build (unsigned unless DEVELOPER_ID is set) in build/release
 	./scripts/fetch-dependencies.sh

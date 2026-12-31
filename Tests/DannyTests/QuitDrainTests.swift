@@ -131,10 +131,16 @@ struct QuitDrainTests {
         }
         let check = Task { await manager.checkEngine(with: updater, manual: true) }
         for await _ in started.stream {}
+        let checking = manager.engineStatusID
         #expect(manager.beginQuit())
         await manager.waitForQuitDrain()
         await check.value
         #expect(!manager.isCheckingEngine)
         #expect(manager.engineCheck == nil)
+        let blocked = manager.engineStatusID
+        manager.cancelQuit()
+        #expect(manager.engineStatusID != checking)
+        #expect(manager.engineStatusID != blocked)
+        #expect(await manager.toolVersions() == "yt-dlp unavailable · ffmpeg missing")
     }
 }

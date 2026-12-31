@@ -145,6 +145,14 @@ some signed-in accounts only SABR streams, which yt-dlp can't read, so those
 accounts would get 360p. The session's cookies are used when the probe says the
 link needs a sign-in (age-restricted, members-only, private).
 
+### Download engine updates
+
+Danny ships with yt-dlp. By default it checks for a newer version at launch
+and stores verified updates in Application Support. Settings reuses the version
+reported by that check, even if the network request fails. It runs a local
+version check of its own when no update check has run or the executable has
+changed. Cancelling a version check leaves the displayed result alone.
+
 ### Application updates
 
 Sparkle stores both opt-ins and verifies the feed signature, app identity and

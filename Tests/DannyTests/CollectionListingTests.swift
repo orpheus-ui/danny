@@ -111,7 +111,7 @@ struct CollectionListingTests {
           echo 'ERROR: This channel does not have a videos tab' >&2
           exit 1
         fi
-        echo '{"entries":[{"url":"https://www.youtube.com/shorts/AAAAAAAAAAA"}]}'
+        echo '{"entries":[{"id":"AAAAAAAAAAA"}]}'
         """)
         let root = try #require(URL(string: "https://www.youtube.com/@channel"))
         let item = try await YTDLPClient().probe(url: root, binaries: binaries)
@@ -129,7 +129,8 @@ struct CollectionListingTests {
            "playlist_index":1},
           {"id":"b","formats":[{"url":"https://example.com/media/b.mp4"}],"playlist_index":3},
           {"id":"c","webpage_url":"https://example.com/post","playlist_index":4},
-          {"id":"d","url":"https://example.com/media/d.mp4","availability":"private","playlist_index":5}
+          {"id":"d","url":"https://example.com/media/d.mp4","availability":"private","playlist_index":5},
+          {"id":"https://example.com/media?token=sample","url":"https://example.com/file.mp4","playlist_index":6}
         ]}'
         """)
         let post = try #require(URL(string: "https://example.com/post?item=12"))

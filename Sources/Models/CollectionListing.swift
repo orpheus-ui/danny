@@ -64,7 +64,7 @@ nonisolated extension CollectionListing {
         let parent = original?.pageURL ?? source?.pageURL
         let aliases = Set([source?.pageURL, parent].compactMap(\.self))
         let extractor = try root.decodeIfPresent(String.self, forKey: .extractor)
-        let youtube = source?.isYouTube == true || extractor?.lowercased().hasPrefix("youtube") == true
+        let youtube = (source ?? original)?.isYouTube == true || extractor?.lowercased().hasPrefix("youtube") == true
         var ids = [String: Int]()
         var pages = Set<URL>()
         while !list.isAtEnd {
@@ -77,7 +77,7 @@ nonisolated extension CollectionListing {
             let available = nested != true && raw?.isAvailable == true
             let position = available && parent != nil ? raw?.postIndex(aliases: aliases) : nil
             let page = position != nil ? parent : (available ? raw?.page(youtube: youtube) : nil)
-            let id = raw?.id?.trimmed ?? page?.absoluteString ?? "unavailable:\(list.currentIndex)"
+            let id = raw?.stableID ?? page?.absoluteString ?? "unavailable:\(list.currentIndex)"
             let label = raw?.title?.trimmed ?? (page == nil ? "Unavailable video" : "Video \(list.currentIndex)")
             let entry = CollectionEntry(id: id, title: label, url: page, playlistIndex: position)
             if let index = ids[id] {
@@ -123,6 +123,11 @@ private nonisolated struct FlatEntry: Decodable {
         case webpage = "webpage_url"
     }
 
+    var stableID: String? {
+        guard let id = id?.trimmed, !id.contains("://"), !id.contains("?") else { return nil }
+        return id
+    }
+
     var isAvailable: Bool {
         type != "playlist" && type != "multi_video" && extractor?.lowercased() != "youtubetab"
             && liveStatus != "is_upcoming"
@@ -134,8 +139,7 @@ private nonisolated struct FlatEntry: Decodable {
     /// never the temporary media address. A plain link back to the post
     /// lacks this evidence and remains unavailable.
     func postIndex(aliases: Set<URL>) -> Int? {
-        guard type == nil || type == "video", let playlistIndex, playlistIndex > 0,
-              let id = id?.trimmed, !id.contains("://") else { return nil }
+        guard type == nil || type == "video", let playlistIndex, playlistIndex > 0, stableID != nil else { return nil }
         if let webpage {
             guard let page = URL(string: webpage)?.pageURL, aliases.contains(page) else { return nil }
         }

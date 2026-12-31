@@ -50,7 +50,7 @@ nonisolated extension CollectionListing {
 
     /// Even an empty or malformed collection must never be treated as a
     /// single downloadable video.
-    init?(probe decoder: Decoder) throws {
+    init?(probe decoder: Decoder, includeTabs: Bool = true) throws {
         let root = try decoder.container(keyedBy: Keys.self)
         let kind = try root.decodeIfPresent(String.self, forKey: .type)
         guard root.contains(.entries) || kind == "playlist" || kind == "multi_video" else { return nil }
@@ -67,6 +67,7 @@ nonisolated extension CollectionListing {
         let youtube = (source ?? original)?.isYouTube == true || extractor?.lowercased().hasPrefix("youtube") == true
         var ids = [String: Int]()
         var pages = Set<URL>()
+        let channel = includeTabs && original.map { Self.probeURL(for: $0) != $0 } == true
         while !list.isAtEnd {
             try Task.checkCancellation()
             let row = try list.superDecoder()
@@ -74,23 +75,40 @@ nonisolated extension CollectionListing {
             // occurrence with a usable page replaces an unavailable one.
             let raw = try? FlatEntry(from: row)
             let nested = try? row.container(keyedBy: Keys.self).contains(.entries)
+            // yt-dlp groups a channel with only Shorts and live streams by
+            // tab. Flatten just this one level of already fetched results.
+            if channel, nested == true, raw?.type == "playlist",
+               let tab = try? Self(probe: row, includeTabs: false)
+            {
+                for entry in tab.entries {
+                    try Task.checkCancellation()
+                    appendUnique(entry, ids: &ids, pages: &pages)
+                }
+                continue
+            }
             let available = nested != true && raw?.isAvailable == true
             let position = available && parent != nil ? raw?.postIndex(aliases: aliases) : nil
             let page = position != nil ? parent : (available ? raw?.page(youtube: youtube) : nil)
             let id = raw?.stableID ?? page?.absoluteString ?? "unavailable:\(list.currentIndex)"
             let label = raw?.title?.trimmed ?? (page == nil ? "Unavailable video" : "Video \(list.currentIndex)")
             let entry = CollectionEntry(id: id, title: label, url: page, playlistIndex: position)
-            if let index = ids[id] {
-                if entries[index].url == nil, let page, position != nil || pages.insert(page).inserted {
-                    entries[index] = entry
-                }
-                continue
-            }
-            if position == nil, let page, !pages.insert(page).inserted { continue }
-            ids[id] = entries.count
-            entries.append(entry)
+            appendUnique(entry, ids: &ids, pages: &pages)
         }
         if let source { excludeSources([source]) }
+    }
+
+    private mutating func appendUnique(_ entry: CollectionEntry, ids: inout [String: Int], pages: inout Set<URL>) {
+        if let index = ids[entry.id] {
+            if entries[index].url == nil, let page = entry.url,
+               entry.playlistIndex != nil || pages.insert(page).inserted
+            {
+                entries[index] = entry
+            }
+            return
+        }
+        if entry.playlistIndex == nil, let page = entry.url, !pages.insert(page).inserted { return }
+        ids[entry.id] = entries.count
+        entries.append(entry)
     }
 }
 
@@ -201,8 +219,27 @@ private nonisolated extension URL {
             guard let key, key.wholeMatch(of: /[A-Za-z0-9_-]{11}/) != nil else { return nil }
             return URL(string: "https://www.youtube.com/watch?v=\(key)")
         }
-        let signed = ["signature", "sig", "token", "access_token", "x-amz-signature", "x-goog-signature"]
-        guard parts.queryItems?.contains(where: { signed.contains($0.name.lowercased()) }) != true else { return nil }
+        if parts.query != nil {
+            // Enclosures may use opaque, provider-specific signing fields.
+            let ext = pathExtension.lowercased()
+            let signed = [
+                "signature",
+                "sig",
+                "token",
+                "access_token",
+                "x-amz-signature",
+                "x-goog-signature",
+                "hdnea",
+                "hdnts",
+                "hmac",
+                "policy",
+                "key-pair-id",
+            ]
+            guard !ExistingFiles.videoExtensions.contains(ext), !ExistingFiles.audioExtensions.contains(ext),
+                  !["ts", "avi", "flv", "mpeg", "mpg", "3gp", "oga"].contains(ext),
+                  parts.queryItems?.contains(where: { signed.contains($0.name.lowercased()) }) != true
+            else { return nil }
+        }
         parts.scheme = scheme
         parts.host = host
         parts.fragment = nil

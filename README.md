@@ -73,7 +73,8 @@ Paste a link, watch it download, get a file. Native, light and private.
 - **Playlists and channels** — add a collection link and click
   [Choose Videos](docs/screenshots/collection-picker.png) to pick individual
   videos or select all available entries. A video link with playlist context
-  still downloads just that video.
+  still downloads just that video. YouTube channels open on the Videos tab
+  when available. Paste a Shorts or Live tab link to choose from it directly.
 - **Smart queue:** concurrent downloads, pause and resume (Pause All, ⌥⌘P), retry,
   cancel; a paused download survives a quit
 - **Speed modes:** Full Speed, Balanced or Background, your own limits, or Wi-Fi only

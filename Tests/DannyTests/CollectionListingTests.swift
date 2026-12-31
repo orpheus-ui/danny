@@ -78,13 +78,16 @@ struct CollectionListingTests {
           {"_type":"video","url":"https://example.com/stream"},
           {"_type":"url","url":"https://example.com/playlist.m3u8"},
           {"_type":"url","url":"https://example.com/movie.mp4?signature=sample"},
+          {"_type":"url_transparent","url":"https://example.com/movie.mp4?hdnea=sample"},
+          {"_type":"url","url":"https://example.com/track.m4a?opaque=sample"},
+          {"_type":"url","url":"https://example.com/stream?expires=123&hmac=sample"},
           {"_type":"url","url":"https://example.com/stream?X-Amz-Signature=sample"},
           {"_type":"url","url":"https://example.com/media?token=sample"},
           {"url":"https://example.com/media.mp4?token=test"},
           {"_type":"video","url":"https://example.com/stream","webpage_url":"https://example.com/page"}
         ]}
         """)
-        #expect(result.entries.count == 16)
+        #expect(result.entries.count == 19)
         #expect(result.entries.compactMap(\.url).map(\.path) == ["/page"])
     }
 
@@ -119,6 +122,25 @@ struct CollectionListingTests {
         await #expect(throws: YTDLPError.self) {
             try await YTDLPClient().probe(url: root.appendingPathComponent("videos"), binaries: binaries)
         }
+    }
+
+    @Test func `a channel without regular videos combines the Shorts and Streams tab results`() async throws {
+        let binaries = try engine("""
+        for last; do :; done
+        if [ "$last" = 'https://www.youtube.com/@workshop/videos' ]; then
+          echo '{"entries":[]}'
+          exit 0
+        fi
+        echo '{"_type":"playlist","entries":[
+          {"_type":"playlist","webpage_url":"https://www.youtube.com/@workshop/shorts",
+           "entries":[{"id":"AAAAAAAAAAA"}]},
+          {"_type":"playlist","webpage_url":"https://www.youtube.com/@workshop/streams",
+           "entries":[{"id":"BBBBBBBBBBB"},{"id":"AAAAAAAAAAA"}]}
+        ]}'
+        """)
+        let root = try #require(URL(string: "https://www.youtube.com/@workshop"))
+        let item = try await YTDLPClient().probe(url: root, binaries: binaries)
+        #expect(item.collection?.entries.compactMap(\.url).map(\.query) == ["v=AAAAAAAAAAA", "v=BBBBBBBBBBB"])
     }
 
     @Test(arguments: ["multi_video", "playlist"])

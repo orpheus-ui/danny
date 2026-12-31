@@ -4,24 +4,33 @@ import Foundation
 
 /// What Danny asks yt-dlp before a download: the link's details, and the tools' versions.
 extension DownloadManager {
-    /// Fails the item with install steps when yt-dlp can't be found.
+    /// The engine updater can restore a missing yt-dlp without a separate install.
     func engineIsInstalled(for itemID: UUID) -> Bool {
-        guard !binaries.ytdlp.fileExistsAsExecutable else { return true }
+        if binaries.hasYTDLP { return true }
         fail(
             itemID: itemID,
-            message: """
-            yt-dlp not found. Install with `brew install yt-dlp ffmpeg` \
-            or run scripts/fetch-dependencies.sh.
-            """,
+            message: "yt-dlp not found. Open Settings → Engine & Updates and click Check Now to install it.",
         )
         return false
     }
 
-    func toolVersions() async -> String {
-        guard !activity.installingUpdate else { return "" }
-        let ytdlpVersion = await activity.checkVersion(client: client, binaries: binaries)
+    /// A launch or manual check already ran yt-dlp. Only probe separately
+    /// when automatic engine checks are off and no check has run yet.
+    func toolVersions() async -> String? {
+        guard !activity.installingUpdate, !Task.isCancelled else { return nil }
+        let ytdlpText: String
+        if !binaries.hasYTDLP {
+            ytdlpText = "not found"
+        } else if let engineCheck {
+            ytdlpText = engineCheck.installedVersion ?? "unavailable"
+        } else if isCheckingEngine {
+            return "Checking…"
+        } else {
+            let version = await activity.checkVersion(client: client, binaries: binaries)
+            guard !Task.isCancelled, !activity.installingUpdate, engineCheck == nil else { return nil }
+            ytdlpText = version ?? "unavailable"
+        }
         let ffmpegInstalled = binaries.ffmpegDirectory != nil
-        let ytdlpText = ytdlpVersion ?? "not found"
         return "yt-dlp \(ytdlpText) · ffmpeg \(ffmpegInstalled ? "found" : "missing")"
     }
 

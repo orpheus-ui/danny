@@ -58,7 +58,8 @@ struct EngineSettings: View {
             """)
         }
         .task(id: manager.engineCheck) {
-            engineStatus = await manager.toolVersions()
+            guard let status = await manager.toolVersions(), !Task.isCancelled else { return }
+            engineStatus = status
         }
     }
 

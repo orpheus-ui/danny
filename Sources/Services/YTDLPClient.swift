@@ -135,13 +135,6 @@ nonisolated struct YTDLPClient: Sendable {
         return metadata
     }
 
-    @concurrent
-    func version(binaries: Binaries) async -> String? {
-        guard let output = try? await runProcess(binaries.ytdlp, ["--version"], timeout: versionTimeout)
-        else { return nil }
-        return output.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     private func runKey(_ url: URL, in directory: URL, extraArguments: [String]) -> String {
         let section = extraArguments.lastIndex(of: "--download-sections")
             .flatMap { extraArguments.dropFirst($0 + 1).first }
@@ -383,8 +376,20 @@ nonisolated struct YTDLPClient: Sendable {
     }
 }
 
-extension URL {
-    var fileExistsAsExecutable: Bool {
-        FileManager.default.isExecutableFile(atPath: path)
+nonisolated extension YTDLPClient.Binaries {
+    /// The placeholder itself is executable, but it isn't yt-dlp.
+    var hasYTDLP: Bool {
+        ytdlp != Self.missing.ytdlp && FileManager.default.isExecutableFile(atPath: ytdlp.path)
+    }
+}
+
+nonisolated extension YTDLPClient {
+    @concurrent
+    func version(binaries: Binaries) async -> String? {
+        guard binaries.hasYTDLP,
+              let output = try? await runProcess(binaries.ytdlp, ["--version"], timeout: versionTimeout)
+        else { return nil }
+        let version = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return version.isEmpty ? nil : version
     }
 }

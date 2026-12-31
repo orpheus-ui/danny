@@ -388,7 +388,7 @@ extension DownloadManager {
             guard !Task.isCancelled else { return }
             let outcome = await updater.update(from: installed)
             if case .updated = outcome { refreshBinaries() }
-            if !Task.isCancelled { engineCheck = YTDLPUpdater.Check(outcome: outcome, date: .now) }
+            if !Task.isCancelled { engineCheck = YTDLPUpdater.Check(outcome: outcome, installed: installed) }
         }
     }
 }

@@ -25,6 +25,18 @@ nonisolated struct YTDLPUpdater: Sendable {
     struct Check: Equatable {
         let outcome: Outcome
         let date: Date
+        let installedVersion: String?
+
+        /// Keep the local probe even when the network check fails. A successful
+        /// install has already run the new binary and verified its version.
+        init(outcome: Outcome, installed: String?, date: Date = .now) {
+            self.outcome = outcome
+            self.date = date
+            installedVersion = switch outcome {
+            case let .current(version), let .updated(version): version
+            case .failed: installed
+            }
+        }
     }
 
     private static let log = Logger(subsystem: "app.danny.desktop", category: "yt-dlp")

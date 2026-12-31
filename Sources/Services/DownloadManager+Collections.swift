@@ -73,11 +73,23 @@ extension DownloadManager {
         enqueue(collectionItems(selected, preset: parent.qualityOverride), replacing: id)
     }
 
-    func collectionItems(_ entries: [CollectionEntry], preset: QualityPreset?) -> [DownloadItem] {
-        var active = Set(items.lazy.filter(\.status.isActive).map { Self.downloadKey(for: $0) })
+    func collectionItems(
+        _ entries: [CollectionEntry], preset: QualityPreset?, skipFinished: Bool = false,
+    ) -> [DownloadItem] {
+        var active = Set<String>()
+        var videos = Set<String>()
+        for item in items where item.status.isActive || (skipFinished && item.status == .finished) {
+            active.insert(Self.downloadKey(for: item))
+            guard item.playlistIndex == nil else { continue }
+            // A flat entry's ID can be its page URL until the probe resolves the site's video ID.
+            let site = item.host.lowercased() + "/"
+            if let id = item.collectionEntryID { videos.insert(site + id) }
+            if let id = item.videoID { videos.insert(site + id) }
+        }
         return entries.compactMap { entry in
             let indexedID = entry.playlistIndex == nil ? nil : entry.id
-            guard let url = entry.url, active.insert(Self.downloadKey(url, indexedID: indexedID)).inserted
+            guard let url = entry.url, active.insert(Self.downloadKey(url, indexedID: indexedID)).inserted,
+                  indexedID != nil || videos.insert((url.host?.lowercased() ?? "") + "/" + entry.id).inserted
             else { return nil }
             var item = DownloadItem(url: Self.normalize(url))
             item.title = entry.title

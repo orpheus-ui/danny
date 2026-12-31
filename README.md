@@ -75,6 +75,13 @@ Paste a link, watch it download, get a file. Native, light and private.
   videos or select all available entries. A video link with playlist context
   still downloads just that video. YouTube channels open on the Videos tab
   when available. Paste a Shorts or Live tab link to choose from it directly.
+- **Follow a collection** — click [Follow](docs/screenshots/follow-picker.png)
+  for new videos only or include the older ones you selected. Danny checks
+  when it opens and uses your current defaults for new videos. Open
+  [Download → Following](docs/screenshots/follow-list.png) to check now or
+  unfollow. Your queue and downloaded files stay in place. If a channel
+  combines several tabs, paste a single tab link to follow it. Posts with
+  numbered clips support one-time downloads only.
 - **Smart queue:** concurrent downloads, pause and resume (Pause All, ⌥⌘P), retry,
   cancel; a paused download survives a quit
 - **Speed modes:** Full Speed, Balanced or Background, your own limits, or Wi-Fi only

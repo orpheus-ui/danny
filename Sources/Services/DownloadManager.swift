@@ -30,6 +30,11 @@ final class DownloadManager {
     /// The list in display order: the sections one after the other.
     private(set) var visibleItems: [DownloadItem] = []
     var pendingManualAdd = false
+    var pendingFollowing = false
+    let followingState = FollowingState()
+    private(set) var following: [FollowedCollection] = []
+    /// Shared by overlapping follows until the last one is removed.
+    private(set) var automaticEpisodes: Set<String> = []
     var collections: [UUID: CollectionListing] = [:]
     private(set) var lastFailureMessage: String?
     /// The last yt-dlp update check, for Settings: nil until one has run.
@@ -55,8 +60,8 @@ final class DownloadManager {
     private var saveDebounce: Task<Void, Never>?
     /// `-sample-queue` (one card per state) or `-showcase-queue` (README shots), debug builds: in memory only.
     private var isSampleQueue = false
-    /// False in tests: the queue neither loads nor saves the history file.
-    private let persists: Bool
+    /// Nil for in-memory queues.
+    private let historyURL: URL?
     /// Replace's way to drop the old file; tests delete their own file instead.
     var moveToTrash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
 
@@ -65,13 +70,13 @@ final class DownloadManager {
     init(
         settings: AppSettings, client: any DownloadEngine = YTDLPClient(),
         binaries: YTDLPClient.Binaries? = nil, persists: Bool = true, keepAwake: any KeepAwake = SystemKeepAwake(),
-        network: any NetworkPath = SystemNetworkPath(),
+        network: any NetworkPath = SystemNetworkPath(), historyURL: URL? = nil,
     ) {
         self.keepAwake = keepAwake
         self.network = network
         self.settings = settings
         self.client = client
-        self.persists = persists
+        self.historyURL = persists ? (historyURL ?? PersistenceStore.historyURL()) : nil
         self.binaries = binaries ?? YTDLPClient.locateBinaries()
         #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
@@ -83,7 +88,10 @@ final class DownloadManager {
                 return
             }
         #endif
-        items = Self.restored(persists ? PersistenceStore.load() : []).sorted { $0.addedAt > $1.addedAt }
+        let history = self.historyURL.map(PersistenceStore.history(from:)) ?? QueueHistory()
+        following = history.following
+        automaticEpisodes = history.automatic
+        items = Self.restored(history.items).sorted { $0.addedAt > $1.addedAt }
         // `didSet` doesn't run in an initializer.
         updatePauseAll()
         regroup()
@@ -93,34 +101,6 @@ final class DownloadManager {
 
     func refreshBinaries() {
         binaries = YTDLPClient.locateBinaries()
-    }
-
-    /// Insert the whole selection in one change. The pump takes the oldest card first.
-    func enqueue(_ additions: [DownloadItem], replacing id: UUID? = nil) {
-        var queue = items
-        if let id {
-            collections[id] = nil
-            queue.removeAll { $0.id == id }
-        }
-        queue.insert(contentsOf: additions.reversed(), at: 0)
-        items = queue
-        saveSoon()
-        pump()
-    }
-
-    /// Stops the card's run where Retry can start it again, and deletes what it downloaded.
-    func cancel(id: UUID) {
-        collections[id] = nil
-        let run = stopRun(id)
-        guard let item = items.first(where: { $0.id == id }), item.status.isActive else { return }
-        updateItem(id) {
-            $0.qualityOptions = nil
-            $0.subtitleOptions = nil
-            $0.choiceDeadline = nil
-            $0.existingFile = nil
-        }
-        fail(itemID: id, message: "Cancelled")
-        removePartials(of: item, after: run)
     }
 
     func retry(id: UUID) {
@@ -269,10 +249,10 @@ final class DownloadManager {
                 endLiveProgress(itemID)
             }
         }
+        let selection = items[index].playlistDownloadArguments
         for try await event in client.downloadStream(
             url: url, into: items[index].run?.directory ?? downloadDirectory(for: url), binaries: binaries,
-            extraArguments: arguments + items[index].playlistArguments + YTDLPClient
-                .limitRateArguments(settings.speedLimit),
+            extraArguments: arguments + selection + YTDLPClient.limitRateArguments(settings.speedLimit),
         ) {
             try Task.checkCancellation()
             guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }
@@ -320,12 +300,12 @@ final class DownloadManager {
     }
 
     func saveSoon() {
-        guard !isSampleQueue, persists else { return }
+        guard !isSampleQueue, let historyURL else { return }
         saveDebounce?.cancel()
-        saveDebounce = Task { [items] in
+        saveDebounce = Task { [items, following, automaticEpisodes] in
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
-            PersistenceStore.save(items)
+            PersistenceStore.save(items, following: following, automatic: automaticEpisodes, to: historyURL)
         }
     }
 }
@@ -334,6 +314,33 @@ final class DownloadManager {
 
 /// In this file for the class's private state, outside its body for its length.
 extension DownloadManager {
+    /// Commit a change to the followed collections before any corresponding
+    /// downloads start. A failed write leaves the old queue and baseline intact.
+    @discardableResult
+    func enqueue(
+        _ additions: [DownloadItem], replacing id: UUID? = nil, following updated: [FollowedCollection]? = nil,
+        automatic: Set<String>? = nil,
+    ) -> Bool {
+        var queue = items
+        if let id { queue.removeAll { $0.id == id } }
+        queue.insert(contentsOf: additions.reversed(), at: 0)
+        if let updated {
+            let saved = updated.isEmpty ? [] : (automatic ?? automaticEpisodes)
+            if !isSampleQueue, let historyURL,
+               !PersistenceStore.save(queue, following: updated, automatic: saved, to: historyURL) { return false }
+            saveDebounce?.cancel()
+            following = updated
+            automaticEpisodes = saved
+        }
+        if let id { collections[id] = nil }
+        if id != nil || !additions.isEmpty {
+            items = queue
+            if updated == nil { saveSoon() }
+            pump()
+        }
+        return true
+    }
+
     /// Ends the card's run, if any, and returns it so its files can wait for it to exit.
     @discardableResult
     func stopRun(_ id: UUID) -> Task<Void, Never>? {

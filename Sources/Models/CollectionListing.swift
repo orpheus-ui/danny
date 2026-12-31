@@ -13,7 +13,21 @@ nonisolated struct CollectionEntry: Identifiable, Hashable, Codable, Sendable {
 nonisolated struct CollectionListing: Hashable, Codable, Sendable {
     let title: String
     var entries: [CollectionEntry]
+    /// For a channel root, the specific tab that supplied these entries.
+    /// An unresolved root can still be used for a one-time selection.
+    var resolvedURL: URL?
     static let requestedURL = CodingUserInfoKey(rawValue: "requestedURL")
+
+    var allowsFollowing: Bool {
+        if let resolvedURL, Self.probeURL(for: resolvedURL) != resolvedURL { return false }
+        var available = false
+        for entry in entries where entry.url != nil {
+            // A post's IDs can move to different videos when a part is added.
+            guard entry.playlistIndex == nil else { return false }
+            available = true
+        }
+        return available
+    }
 
     /// The root of a YouTube channel can return a list of tabs, each itself
     /// a collection. Use its videos page unless the link names a specific tab.
@@ -26,6 +40,15 @@ nonisolated struct CollectionListing: Hashable, Codable, Sendable {
             return url.appendingPathComponent("videos", isDirectory: false)
         }
         return url
+    }
+
+    /// Follow only a tab named by the result for this channel. Never use a
+    /// different host, channel or query supplied by a listing.
+    private static func channelScope(_ root: URL, reported: URL?) -> URL {
+        guard let reported, reported.isHTTP, reported.isYouTube,
+              ["videos", "shorts", "streams"].contains(reported.lastPathComponent) else { return root }
+        let tab = root.appendingPathComponent(reported.lastPathComponent, isDirectory: false)
+        return tab.path == reported.path ? tab : root
     }
 
     /// A flat result may link to its own container. Probing those entries
@@ -68,6 +91,7 @@ nonisolated extension CollectionListing {
         var ids = [String: Int]()
         var pages = Set<URL>()
         let channel = includeTabs && original.map { Self.probeURL(for: $0) != $0 } == true
+        if channel, let original { resolvedURL = Self.channelScope(original, reported: source) }
         while !list.isAtEnd {
             try Task.checkCancellation()
             let row = try list.superDecoder()
@@ -77,9 +101,11 @@ nonisolated extension CollectionListing {
             let nested = try? row.container(keyedBy: Keys.self).contains(.entries)
             // yt-dlp groups a channel with only Shorts and live streams by
             // tab. Flatten just this one level of already fetched results.
-            if channel, nested == true, raw?.type == "playlist",
+            if channel, let original, nested == true, raw?.type == "playlist",
                let tab = try? Self(probe: row, includeTabs: false)
             {
+                let page = list.count == 1 ? raw?.webpage.flatMap(URL.init(string:)) : nil
+                resolvedURL = Self.channelScope(original, reported: page)
                 for entry in tab.entries {
                     try Task.checkCancellation()
                     appendUnique(entry, ids: &ids, pages: &pages)
@@ -142,7 +168,8 @@ private nonisolated struct FlatEntry: Decodable {
     }
 
     var stableID: String? {
-        guard let id = id?.trimmed, !id.contains("://"), !id.contains("?") else { return nil }
+        guard let id = id?.trimmed, !id.contains("://"), !id.contains("?"),
+              id.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         return id
     }
 

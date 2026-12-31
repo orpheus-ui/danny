@@ -63,7 +63,7 @@ The four headline features are **following channels**, **audio mode**,
 - [x] [#87](https://github.com/orpheus-ui/danny/issues/87) Offer MP3, M4A and original audio with cover art and chapters.
 - [x] [#88](https://github.com/orpheus-ui/danny/issues/88) Save quality presets and override one download, including Paste as Audio.
 - [x] [#89](https://github.com/orpheus-ui/danny/issues/89) Select items from a playlist or channel.
-- [ ] [#90](https://github.com/orpheus-ui/danny/issues/90) Follow collections and fetch new episodes when Danny opens.
+- [x] [#90](https://github.com/orpheus-ui/danny/issues/90) Follow collections and fetch new episodes when Danny opens.
 - [x] [#91](https://github.com/orpheus-ui/danny/issues/91) Save subtitles beside the video and preserve chapters.
 - [ ] [#92](https://github.com/orpheus-ui/danny/issues/92) Skip SponsorBlock segments or mark them as chapters.
 - [ ] [#93](https://github.com/orpheus-ui/danny/issues/93) Fetch a section by start and end time without downloading the whole video.

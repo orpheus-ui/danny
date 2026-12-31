@@ -11,10 +11,11 @@ extension DownloadManager {
     /// Starts waiting items once the path or the setting lets them. Observation fires
     /// once per registration, so each change registers again.
     func watchNetwork() {
-        _ = withObservationTracking { waitsForWiFi } onChange: { [weak self] in
+        _ = withObservationTracking { (network.isConnected, waitsForWiFi) } onChange: { [weak self] in
             Task { @MainActor in
                 self?.watchNetwork()
                 self?.pump()
+                self?.resumeFollowingCheck()
             }
         }
     }

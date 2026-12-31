@@ -3,6 +3,21 @@ import Foundation
 // MARK: - Pause and resume
 
 extension DownloadManager {
+    /// Stops the card's run where Retry can start it again, and deletes what it downloaded.
+    func cancel(id: UUID) {
+        collections[id] = nil
+        let run = stopRun(id)
+        guard let item = items.first(where: { $0.id == id }), item.status.isActive else { return }
+        updateItem(id) {
+            $0.qualityOptions = nil
+            $0.subtitleOptions = nil
+            $0.choiceDeadline = nil
+            $0.existingFile = nil
+        }
+        fail(itemID: id, message: "Cancelled")
+        removePartials(of: item, after: run)
+    }
+
     /// Stops the card's yt-dlp and keeps its `.part` files: yt-dlp continues them on
     /// the next run, so the card keeps its progress.
     func pause(id: UUID) {

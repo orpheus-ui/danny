@@ -76,6 +76,26 @@ Tests/DannyTests/       Swift Testing unit tests
 7. The item becomes `.finished` or `.failed`; history is saved (debounced) to `history.json`.
    At launch, paused cards stay paused and cards that were running are queued again.
 
+### Following a collection
+
+Following records the available videos at that moment. The selection controls
+which of them to download immediately. Private and upcoming entries stay
+eligible when they become available. A channel follow uses the tab that
+supplied the initial list. Combined tabs and posts with only positional clip
+identities support one-time selection. Danny checks each collection once on
+launch, one at a time, and on request from Download → Following. The network
+observer defers checks while offline or waiting for Wi-Fi. There is no timer.
+
+The refresh compares site-specific IDs and page digests off the main actor.
+Overlapping follows share a record of automatic downloads until the last
+follow is removed. Clearing a card cannot queue the episode again, and manual
+downloads stay available. New videos enter the regular queue using current
+defaults. Before downloading, Danny saves the queue and seen entries in
+one atomic replacement of `history.json`. Failed checks preserve the previous baseline.
+Partial results can add to it without dropping older entries. Failed downloads
+remain on their cards for Retry. Unfollowing stops checks and retains the queue.
+The history reader also accepts the original array of cards.
+
 Browser Capture injects a script into the page that reports every media URL it
 sees (`<video>` sources, network requests matching media patterns) through a
 `WKScriptMessageHandler`; `SnifferStore` classifies them as HLS, DASH or file and

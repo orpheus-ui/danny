@@ -130,6 +130,7 @@ nonisolated struct YTDLPClient: Sendable {
             throw YTDLPError(message: "Danny couldn't find a downloadable video at this link.")
         }
         metadata.collection?.excludeSources([source, page])
+        if page != source { metadata.collection?.resolvedURL = page }
         try Task.checkCancellation()
         return metadata
     }

@@ -107,6 +107,44 @@ struct CollectionListingTests {
         #expect(CollectionListing.probeURL(for: streams) == streams)
     }
 
+    @Test func `a resolved Videos tab stays empty instead of switching to other uploads`() async throws {
+        let root = try #require(URL(string: "https://www.youtube.com/@workshop"))
+        let first = try engine("echo '{\"entries\":[{\"id\":\"AAAAAAAAAAA\"}]}'")
+        let item = try await YTDLPClient().probe(url: root, binaries: first)
+        let listing = try #require(item.collection)
+        let pinned = try #require(listing.resolvedURL)
+        #expect(pinned == root.appendingPathComponent("videos"))
+        #expect(listing.allowsFollowing)
+
+        let later = try engine("""
+        for last; do :; done
+        if [ "$last" = 'https://www.youtube.com/@workshop/videos' ]; then
+          echo '{"entries":[]}'
+        else
+          echo '{"entries":[{"id":"BBBBBBBBBBB"}]}'
+        fi
+        """)
+        let refreshed = try await YTDLPClient().probe(url: pinned, binaries: later)
+        #expect(refreshed.collection?.entries.isEmpty == true)
+        #expect(refreshed.collection?.allowsFollowing == false)
+    }
+
+    @Test(arguments: ["shorts", "streams"])
+    func `a single fallback tab can be followed at its own address`(tab: String) async throws {
+        let root = try #require(URL(string: "https://www.youtube.com/@workshop"))
+        let binaries = try engine("""
+        for last; do :; done
+        if [ "$last" = 'https://www.youtube.com/@workshop/videos' ]; then
+          echo '{"entries":[]}'
+        else
+          echo '{"webpage_url":"https://www.youtube.com/@workshop/\(tab)","entries":[{"id":"AAAAAAAAAAA"}]}'
+        fi
+        """)
+        let item = try await YTDLPClient().probe(url: root, binaries: binaries)
+        #expect(item.collection?.resolvedURL == root.appendingPathComponent(tab))
+        #expect(item.collection?.allowsFollowing == true)
+    }
+
     @Test func `a channel without a videos tab retries its root but an explicit tab never falls back`() async throws {
         let binaries = try engine("""
         for last; do :; done
@@ -119,6 +157,7 @@ struct CollectionListingTests {
         let root = try #require(URL(string: "https://www.youtube.com/@channel"))
         let item = try await YTDLPClient().probe(url: root, binaries: binaries)
         #expect(item.collection?.entries.first?.url?.query == "v=AAAAAAAAAAA")
+        #expect(item.collection?.allowsFollowing == false)
         await #expect(throws: YTDLPError.self) {
             try await YTDLPClient().probe(url: root.appendingPathComponent("videos"), binaries: binaries)
         }
@@ -141,6 +180,17 @@ struct CollectionListingTests {
         let root = try #require(URL(string: "https://www.youtube.com/@workshop"))
         let item = try await YTDLPClient().probe(url: root, binaries: binaries)
         #expect(item.collection?.entries.compactMap(\.url).map(\.query) == ["v=AAAAAAAAAAA", "v=BBBBBBBBBBB"])
+        #expect(item.collection?.allowsFollowing == false)
+    }
+
+    @Test func `a positional video disables following even next to a stable page`() throws {
+        let page = try #require(URL(string: "https://example.com/post"))
+        let stable = CollectionEntry(id: "one", title: "First", url: page)
+        let indexed = CollectionEntry(id: "post-2", title: "Second", url: page, playlistIndex: 2)
+        var result = CollectionListing(title: "Clips", entries: [stable])
+        #expect(result.allowsFollowing)
+        result.entries.append(indexed)
+        #expect(!result.allowsFollowing)
     }
 
     @Test(arguments: ["multi_video", "playlist"])
@@ -160,6 +210,7 @@ struct CollectionListingTests {
         let result = try #require(item.collection)
         #expect(result.entries.compactMap(\.url) == [post, post])
         #expect(result.entries.compactMap(\.playlistIndex) == [1, 3])
+        #expect(!result.allowsFollowing)
         #expect(result.entries.compactMap { $0.url == nil ? nil : $0.id } == ["a", "b"])
         let encoded = try #require(String(data: JSONEncoder().encode(result), encoding: .utf8))
         #expect(!encoded.contains("token"))

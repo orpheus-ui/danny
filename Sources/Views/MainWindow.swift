@@ -34,16 +34,7 @@ struct MainWindow: View {
         .focusedSceneValue(\.pasteAudio, audioShortcut)
         .onChange(of: audioPasteRequested) { pasteAsAudio() }
         .sheet(item: $audioPaste) { PasteAudioSheet(request: $0) }
-        .sheet(item: $collectionPrompt) { prompt in
-            CollectionPicker(listing: prompt.listing) { entries in
-                manager.chooseVideos(id: prompt.id, entries: entries)
-                collectionPrompt = nil
-            } onCancel: {
-                if manager.collections[prompt.id] != nil { manager.remove(id: prompt.id) }
-                collectionPrompt = nil
-            }
-            .id(prompt.id)
-        }
+        .modifier(CollectionSheets(prompt: $collectionPrompt, canPresent: canPresentSheet))
         .alert("No web link on the clipboard", isPresented: $invalidAudioLink) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -218,6 +209,7 @@ struct MainWindow: View {
                 onPaste: pasteFromClipboard,
                 onPasteAudio: pasteAsAudio,
                 onEnterURL: { manager.pendingManualAdd = true },
+                onFollowing: { manager.pendingFollowing = true },
                 activity: { QueueActivity.of(manager.itemsWithProgress) },
                 canPauseAll: manager.canPauseAll,
                 canResumeAll: manager.canResumeAll,
@@ -286,17 +278,17 @@ struct MainWindow: View {
     /// Only the front download window owns the shortcut. Leave it to the
     /// text editor while typing, and keep it out of sheets and Quick Look.
     private var audioShortcut: Binding<Bool>? {
-        guard canPasteAudio, !isSearching || listFocused else { return nil }
+        guard canPresentSheet, !isSearching || listFocused else { return nil }
         return $audioPasteRequested
     }
 
-    private var canPasteAudio: Bool {
+    private var canPresentSheet: Bool {
         collectionPrompt == nil && audioPaste == nil && !invalidAudioLink && !manager.pendingManualAdd
-            && !showConsentAlert && previewURL == nil
+            && !manager.pendingFollowing && !showConsentAlert && previewURL == nil
     }
 
     private func pasteAsAudio() {
-        guard canPasteAudio else { return }
+        guard canPresentSheet else { return }
         guard let request = AudioPaste(url: LinkIntake.pasteboardLink(), defaults: settings.qualityPreset) else {
             invalidAudioLink = true
             return
@@ -307,14 +299,9 @@ struct MainWindow: View {
 
 /// The list's keys: they act on the selected card.
 private extension MainWindow {
-    struct CollectionPrompt: Identifiable {
-        let id: UUID
-        let listing: CollectionListing
-    }
-
     func collectionAction(for item: DownloadItem) -> (() -> Void)? {
         guard item.status == .choosing, let listing = manager.collections[item.id] else { return nil }
-        return { collectionPrompt = CollectionPrompt(id: item.id, listing: listing) }
+        return { collectionPrompt = CollectionPrompt(id: item.id, listing: listing, source: item.sourceURL) }
     }
 
     var selectedItem: DownloadItem? {

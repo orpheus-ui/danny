@@ -46,7 +46,8 @@ extension DownloadManager {
 
     /// Starts a card that is waiting for its quality.
     func choose(id: UUID, choice: QualityChoice) {
-        guard items.contains(where: { $0.id == id && $0.status == .choosing }) else { return }
+        guard items.contains(where: { $0.id == id && $0.status == .choosing && $0.qualityOptions != nil })
+        else { return }
         updateItem(id) {
             $0.quality = choice
             $0.qualityOptions = nil

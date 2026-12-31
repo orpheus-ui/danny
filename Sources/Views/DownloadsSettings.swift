@@ -28,6 +28,12 @@ struct DownloadsSettings: View {
                 )
             }
 
+            Section("Video") {
+                Toggle("Ask which subtitles to save", isOn: $settings.askForSubtitles)
+                Toggle("Keep chapters when available", isOn: $settings.embedVideoChapters)
+                SettingsNote("When a video has subtitles, choose languages on its card to save alongside the video.")
+            }
+
             Section("Organizing") {
                 Toggle("Save into a folder per site", isOn: $settings.folderPerSite)
                 Picker("File name", selection: $settings.filenameTemplate) {

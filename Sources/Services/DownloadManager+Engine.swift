@@ -36,7 +36,12 @@ extension DownloadManager {
         let item = items.first(where: { $0.id == itemID })
         let choice = item?.quality ?? preset.quality.choice
         let presetArguments = item?.run?.format ?? choice.map { preset.arguments(for: $0) } ?? []
-        let arguments = await youTubeTokens.arguments(cookies + presetArguments, for: url)
+        // Some sites only enumerate captions on request. Simulation keeps this
+        // metadata lookup from writing a sidecar before a language is chosen.
+        let wantsCaptions = item?.subtitleSelection
+            .map { !$0.isEmpty } ?? (settings.askForSubtitles && item?.run == nil)
+        let discovery = choice != .audio && wantsCaptions ? ["--simulate", "--write-subs", "--write-auto-subs"] : []
+        let arguments = await youTubeTokens.arguments(cookies + presetArguments + discovery, for: url)
         let metadata = try await client.probe(url: url, binaries: binaries, extraArguments: arguments)
         guard !Task.isCancelled, items.contains(where: { $0.id == itemID && $0.status == .resolving })
         else { return nil }

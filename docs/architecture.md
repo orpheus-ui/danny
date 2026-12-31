@@ -39,6 +39,10 @@ Tests/DannyTests/       Swift Testing unit tests
    bitrate. These choices travel with the card across restarts. Editing or deleting
    a saved preset leaves the queued copy and other downloads alone.
 3. `YTDLPClient.probe` runs `yt-dlp -J` for title, size, resolution and thumbnail.
+   When subtitle selection is on, a simulated video probe also lists the
+   supplied and generated languages. A card with tracks releases its queue
+   slot while it waits for a selection or Skip. The card stores language
+   codes and their sources, without saving subtitle URLs.
 4. Before downloading, `ExistingFiles` looks for a file of the same video and kind
    (video or audio) by its `[id]`. Depending on the card's answer or the setting, the
    old file goes to the Trash, the new one is named `… [id] (2).ext`, or the card
@@ -50,6 +54,8 @@ Tests/DannyTests/       Swift Testing unit tests
    `DownloadRun` keeps the stream selection separate from output naming and
    postprocessing. A resumed probe repeats the selection. Conversion, artwork
    and chapter options apply only to the download.
+   Subtitles use the video's filename and Keep Both suffix. Completed subtitle
+   files survive retry and cleanup. Subtitle progress stays out of the video total.
 5. `YTDLPClient.downloadStream` sends progress and postprocessor events to the manager.
    The card shows Merging only between yt-dlp's `Merger` start and finish events.
    Moving or remuxing a single file leaves the card in Downloading. A successful

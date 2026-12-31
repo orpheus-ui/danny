@@ -7,23 +7,32 @@ extension DownloadManager {
     /// Before a download: extra arguments for where the file goes and what it is called,
     /// or nil when the card now asks what to do with the file already there.
     func existingFileCheck(
-        for itemID: UUID, videoID: String, choice: QualityChoice, in directory: URL,
+        for itemID: UUID, videoID: String, choice: QualityChoice, in directory: URL, subtitles: Bool = false,
     ) async throws -> [String]? {
         guard let item = items.first(where: { $0.id == itemID }) else { return nil }
         let audio = choice == .audio
-        func output(keepBoth: Bool = false) async throws -> [String] {
+        func output(keepBoth: Bool = false, replacing: Bool = false) async throws -> [String] {
             var suffix = ""
-            if audio || keepBoth {
-                suffix = await ExistingFiles.availableSuffix(id: videoID, in: directory, keepBoth: keepBoth)
+            // Only a confirmed replacement may refresh an existing caption.
+            // Retry reuses the sidecars of its previous attempt.
+            let template = settings.filenameTemplate
+            let base = directory.appendingPathComponent(template.ytdlp).path
+            let retry = item.subtitleRetryTemplate.flatMap { $0.hasPrefix(base) ? $0 : nil }
+            let protectSubtitles = subtitles && (!replacing || retry != nil)
+            if audio || keepBoth || protectSubtitles {
+                let languages = protectSubtitles ? item.subtitleSelection?.map(\.language) ?? [] : []
+                suffix = await ExistingFiles.availableSuffix(
+                    id: videoID, in: directory, keepBoth: keepBoth, subtitleLanguages: languages, retryTemplate: retry,
+                )
             }
             try Task.checkCancellation()
             let destination = audio ? AudioWorkspace(in: directory, id: itemID).folder : directory
             var arguments = YTDLPClient.outputArguments(
                 in: destination,
-                template: settings.filenameTemplate,
+                template: template,
                 suffix: suffix,
             )
-            if audio, (item.existingFilePolicy ?? settings.existingFiles) == .keepBoth {
+            if protectSubtitles || (audio && (item.existingFilePolicy ?? settings.existingFiles) == .keepBoth) {
                 arguments.append("--no-overwrites")
             }
             return arguments
@@ -45,7 +54,7 @@ extension DownloadManager {
             } catch {
                 throw YTDLPError(message: "Danny couldn't move the old file to the Trash.")
             }
-            return try await output()
+            return try await output(replacing: true)
         case .keepBoth:
             return try await output(keepBoth: true)
         case .ask:
@@ -53,6 +62,8 @@ extension DownloadManager {
             return nil
         }
     }
+
+    var outputDirectory: URL { settings.downloadDirectory }
 
     /// Where a link's file goes: the chosen folder, or the site's folder inside it.
     func downloadDirectory(for url: URL) -> URL {

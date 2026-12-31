@@ -306,11 +306,15 @@ struct ExistingFileTests {
         let finished = try file("Clip [abc].mp4")
         let nested = folder.appendingPathComponent("Danny")
         try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let subtitles = try [
+            file("Clip [abc].en.vtt"), file("Clip [abc] (2).fr.srt"), file("Clip [abc].en-US.ttml"),
+            file("Clip [abc].en-orig.json3"),
+        ]
         let nestedPartial = nested.appendingPathComponent("Clip [abc].mp4.part")
         try Data().write(to: nestedPartial)
         let partials = try [
             file("Clip [abc] (2).f137.mp4.part"), file("Clip [abc] (2).f251.webm"), file("Clip [abc] (2).mp4.ytdl"),
-            nestedPartial,
+            file("Clip [abc].en.vtt.part"), file("Clip [abc].mp4.part-Frag3"), nestedPartial,
         ]
         let other = try file("Other [xyz].mp4.part")
         let manager = try manager(FakeEngine())
@@ -322,6 +326,7 @@ struct ExistingFileTests {
         }
         #expect(partials.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
         #expect(FileManager.default.fileExists(atPath: finished.path))
+        #expect(subtitles.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
         #expect(FileManager.default.fileExists(atPath: other.path))
     }
 

@@ -121,6 +121,7 @@ final class DownloadManager {
         guard let item = items.first(where: { $0.id == id }), item.status.isActive else { return }
         updateItem(id) {
             $0.qualityOptions = nil
+            $0.subtitleOptions = nil
             $0.choiceDeadline = nil
             $0.existingFile = nil
         }
@@ -136,6 +137,7 @@ final class DownloadManager {
         items[index].speedBytesPerSecond = nil
         items[index].errorMessage = nil
         items[index].filePath = nil
+        items[index].rememberSubtitleTemplate()
         items[index].run = nil
         saveSoon()
         pump()
@@ -322,12 +324,11 @@ final class DownloadManager {
         body(&items[index])
     }
 
-    var outputDirectory: URL { settings.downloadDirectory }
-
     func fail(itemID: UUID, message: String) {
         guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
         items[index].status = .failed
         items[index].errorMessage = message
+        if SubtitleTrack.failedToFetch(message) { items[index].subtitleSelection = nil }
         items[index].speedBytesPerSecond = nil
         lastFailureMessage = message
         saveSoon()

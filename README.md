@@ -61,6 +61,10 @@ Paste a link, watch it download, get a file. Native, light and private.
 - **Audio only** saves MP3, M4A or the original audio, including cover art and
   chapters when supported. **⌥⌘V** opens the [audio picker](docs/screenshots/preset-audio.png)
   for just the copied link. The bitrate applies only when converting audio.
+- **Subtitles and chapters** are optional in [Settings → Downloads](docs/screenshots/subs-downloads.png).
+  Pick subtitle languages on the [video card](docs/screenshots/subs-choose.png)
+  or skip them. Danny labels auto-generated captions and saves subtitle files
+  beside the video.
 
 </td>
 <td width="50%" valign="top">

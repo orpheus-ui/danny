@@ -91,6 +91,24 @@ struct UpdateGateTests {
         #expect(try Data(contentsOf: history) == future)
     }
 
+    @Test func `a successful deferred save resumes a postponed update`() async throws {
+        let folder = scratch.folder()
+        let manager = manager(historyURL: folder.appendingPathComponent("history.json"))
+        let updater = AppUpdater(manager: manager)
+        manager.saveSoon()
+        var installs = 0
+        let delayed = updater.postponeIfBusy { installs += 1 }
+        #expect(delayed)
+        #expect(installs == 0)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        await manager.saveDebounce?.value
+        for _ in 0 ..< 100 where installs == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(installs == 1)
+        #expect(manager.activity.installingUpdate)
+    }
+
     @Test func `failed history write leaves the queue open`() {
         path.isMetered = true
         let manager = manager(historyURL: scratch.folder().appendingPathComponent("history.json"))
@@ -183,9 +201,9 @@ struct UpdateGateTests {
         let id = try #require(manager.items.first?.id)
         let run = try #require(manager.stopRun(id))
         manager.fail(itemID: id, message: "Cancelled")
-        await run.value
         #expect(!manager.prepareForUpdate())
         engine.exited.continuation.finish()
+        await run.value
         try await waitForIdle(manager)
         #expect(manager.prepareForUpdate())
     }

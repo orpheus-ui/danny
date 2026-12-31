@@ -41,6 +41,12 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
 
     func start() {
         guard controller == nil else { return }
+        // Local builds share the app's defaults but have no release sequence.
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        guard let build, let number = Int(build), number > 1 else {
+            status = "App updates are available in release builds of Danny."
+            return
+        }
         let driver = SPUStandardUpdaterController(
             startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil,
         )
@@ -139,7 +145,9 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
     private func waitForQueue() {
         guard let install = pending else { return }
         let ready = withObservationTracking {
-            manager.isSafeToUpdate
+            // A successful deferred retry clears this task even when no card changes.
+            _ = manager.saveDebounce
+            return manager.isSafeToUpdate
         } onChange: { [weak self] in
             Task { @MainActor in self?.waitForQueue() }
         }

@@ -18,9 +18,10 @@ extension DownloadManager {
     }
 
     func toolVersions() async -> String {
-        async let ytdlpVersion = client.version(binaries: binaries)
+        guard !activity.installingUpdate else { return "" }
+        let ytdlpVersion = await activity.checkVersion(client: client, binaries: binaries)
         let ffmpegInstalled = binaries.ffmpegDirectory != nil
-        let ytdlpText = await (ytdlpVersion) ?? "not found"
+        let ytdlpText = ytdlpVersion ?? "not found"
         return "yt-dlp \(ytdlpText) · ffmpeg \(ffmpegInstalled ? "found" : "missing")"
     }
 

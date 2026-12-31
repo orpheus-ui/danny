@@ -96,6 +96,9 @@ big-bang rewrites.
   separate streams, embedded chapters, rejected seeks, invalid ranges and cancellation.
 - `python3 scripts/check-update.py` checks valid and modified update feeds and
   archives without network access or a signing key.
+- With a desktop session, `python3 scripts/check-upgrade/smoke.py` exercises
+  manual and automatic Sparkle upgrades and three rejection cases against
+  [disposable app bundles](../scripts/check-upgrade/README.md).
 
 ### Card snapshots
 

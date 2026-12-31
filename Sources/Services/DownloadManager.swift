@@ -59,7 +59,7 @@ final class DownloadManager {
     /// Whether the path is metered, for "Download only on Wi-Fi".
     let network: any NetworkPath
     private var fallbackAttempted: Set<UUID> = []
-    @ObservationIgnored var saveDebounce: Task<Void, Never>?
+    var saveDebounce: Task<Void, Never>?
     /// `-sample-queue` (one card per state) or `-showcase-queue` (README shots), debug builds: in memory only.
     private(set) var isSampleQueue = false
     /// Nil for in-memory queues.
@@ -257,35 +257,36 @@ final class DownloadManager {
         let options = arguments + selection + sponsor + YTDLPClient.limitRateArguments(settings.speedLimit)
         let events = client.downloadStream(url: url, into: directory, binaries: binaries, extraArguments: options)
         let worker = client.downloadWorker(for: url, in: directory, extraArguments: options)
-        defer { activity.drainIfCancelled(worker) }
-        for try await event in events {
-            try Task.checkCancellation()
-            guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }
-            switch event {
-            case let .progress(downloaded, total, speed, file):
-                latest = LiveProgress.Line(
-                    fraction: progress.update(file: file, downloaded: downloaded, total: total),
-                    totalBytes: progress.totalBytes ?? latest.totalBytes, speed: speed,
-                )
-                if throttle.admit(latest, at: .now) {
-                    let resized = live.line.totalBytes != latest.totalBytes
+        return try await activity.reading(worker) {
+            for try await event in events {
+                try Task.checkCancellation()
+                guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }
+                switch event {
+                case let .progress(downloaded, total, speed, file):
+                    latest = LiveProgress.Line(
+                        fraction: progress.update(file: file, downloaded: downloaded, total: total),
+                        totalBytes: progress.totalBytes ?? latest.totalBytes, speed: speed,
+                    )
+                    if throttle.admit(latest, at: .now) {
+                        let resized = live.line.totalBytes != latest.totalBytes
+                        live.line = latest
+                        // Sorted by size, the list follows the sizes as they become known.
+                        if resized, sortOrder == .size { regroup() }
+                    }
+                case let .merging(active):
+                    latest.speed = nil
                     live.line = latest
-                    // Sorted by size, the list follows the sizes as they become known.
-                    if resized, sortOrder == .size { regroup() }
+                    items[index].status = active ? .processing : .downloading
+                case let .outputFile(path):
+                    finalPath = path
+                case let .alreadyDownloaded(path):
+                    items[index].existingFile = ExistingFile(path: path)
                 }
-            case let .merging(active):
-                latest.speed = nil
-                live.line = latest
-                items[index].status = active ? .processing : .downloading
-            case let .outputFile(path):
-                finalPath = path
-            case let .alreadyDownloaded(path):
-                items[index].existingFile = ExistingFile(path: path)
             }
+            // A stopped run's stream just ends; it mustn't mark the card finished.
+            try Task.checkCancellation()
+            return finalPath
         }
-        // A stopped run's stream just ends; it mustn't mark the card finished.
-        try Task.checkCancellation()
-        return finalPath
     }
 
     /// Changes one item in place; how the manager's extensions in other files write.
@@ -381,9 +382,13 @@ extension DownloadManager {
         else { return }
         isCheckingEngine = true
         defer { isCheckingEngine = false }
-        let installed = await client.version(binaries: binaries)
-        let outcome = await updater.update(from: installed)
-        if case .updated = outcome { refreshBinaries() }
-        engineCheck = YTDLPUpdater.Check(outcome: outcome, date: .now)
+        await activity.runEngineCheck { [self] in
+            guard !Task.isCancelled else { return }
+            let installed = await client.version(binaries: binaries)
+            guard !Task.isCancelled else { return }
+            let outcome = await updater.update(from: installed)
+            if case .updated = outcome { refreshBinaries() }
+            if !Task.isCancelled { engineCheck = YTDLPUpdater.Check(outcome: outcome, date: .now) }
+        }
     }
 }

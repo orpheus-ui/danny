@@ -154,7 +154,9 @@ command uses the standard in-app installer. Automatic downloads can install on
 quit. An interactive relaunch waits for active cards, download processes and
 background checks. Observation wakes the installer when that state changes.
 The manager flushes history and blocks new work during handoff. A cancelled
-handoff releases the queue. See [Releasing](releasing.md#in-app-updates).
+handoff releases the queue. Quitting stops active transfers, waits for the
+processes and cookie cleanup, then saves the queue again. Local builds with
+build number 1 leave the production updater disabled. See [Releasing](releasing.md#in-app-updates).
 
 ## Where it's heading
 

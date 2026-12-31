@@ -33,6 +33,14 @@ struct AppUpdaterTests {
         #expect(updater.responds(to: NSSelectorFromString("updater:didAbortWithError:")))
     }
 
+    @Test func `local unversioned builds cannot start the production updater`() throws {
+        try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "1")
+        updater.start()
+        #expect(!updater.isRunning)
+        #expect(!updater.canCheck)
+        #expect(updater.status != nil)
+    }
+
     @Test func `automatic installs require separate consent again after disabling update checks`() {
         #expect(!updater.automaticallyChecks)
         #expect(!updater.automaticallyInstalls)

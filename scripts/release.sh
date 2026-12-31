@@ -71,13 +71,17 @@ cmd_build() {
 # Only Developer ID builds have a team ID for hardened runtime library validation.
 cmd_sign() {
   local args=(--force --timestamp=none --sign -)
-  if signed; then args=(--force --options runtime --timestamp --sign "$DEVELOPER_ID"); fi
+  if signed; then args=(--force --timestamp --sign "$DEVELOPER_ID"); fi
   local helper framework="$APP/Contents/Frameworks/Sparkle.framework"
   local current="$framework/Versions/Current"
   for helper in "$APP"/Contents/Resources/bin/*; do
     [ -f "$helper" ] && [ -x "$helper" ] || continue
-    codesign "${args[@]}" --entitlements scripts/helper.entitlements "$helper"
+    codesign "${args[@]}" --options runtime --entitlements scripts/helper.entitlements "$helper"
+    codesign -dv "$helper" 2>&1 | grep -E 'flags=.*runtime' >/dev/null || {
+      echo "✗ Hardened runtime missing from $helper" >&2; exit 1
+    }
   done
+  if signed; then args+=(--options runtime); fi
   # Sign inside out. Sparkle's helpers retain their own entitlements.
   for helper in "$current/Autoupdate" "$current/Updater.app" \
     "$current/XPCServices/Installer.xpc" "$current/XPCServices/Downloader.xpc"; do

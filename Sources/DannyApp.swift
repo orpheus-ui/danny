@@ -62,17 +62,40 @@ struct DannyApp: App {
 final class DannyLifecycle: NSObject, NSApplicationDelegate {
     let model = AppModel()
 
-    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-        guard !model.manager.flushHistoryBeforeQuit() else { return .terminateNow }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let manager = model.manager
+        if manager.activity.quitting { return .terminateLater }
+        let installing = manager.activity.installingUpdate
+        let saved = manager.flushHistoryBeforeQuit()
+        guard saved || confirmQuitWithoutSaving() else {
+            if installing { model.updater.resetHandoff() }
+            return .terminateCancel
+        }
+
+        if manager.beginQuit() {
+            Task {
+                await manager.waitForQuitDrain()
+                sender.reply(toApplicationShouldTerminate: finishQuit(saved: saved, installing: installing))
+            }
+            return .terminateLater
+        }
+        return finishQuit(saved: saved, installing: installing) ? .terminateNow : .terminateCancel
+    }
+
+    private func finishQuit(saved: Bool, installing: Bool) -> Bool {
+        if model.manager.flushHistoryBeforeQuit() || !saved || confirmQuitWithoutSaving() { return true }
+        if installing { model.updater.resetHandoff() }
+        model.manager.cancelQuit()
+        return false
+    }
+
+    private func confirmQuitWithoutSaving() -> Bool {
         let alert = NSAlert()
         alert.messageText = "Danny couldn’t save your queue."
         alert.informativeText = "Check available disk space. Quitting now may lose recent changes to your queue."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Quit Without Saving")
-        if alert.runModal() == .alertSecondButtonReturn { return .terminateNow }
-        // Cancelling an ordinary quit must preserve a postponed update.
-        if model.manager.activity.installingUpdate { model.updater.resetHandoff() }
-        return .terminateCancel
+        return alert.runModal() == .alertSecondButtonReturn
     }
 }
 

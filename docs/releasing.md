@@ -56,10 +56,11 @@ Actions*). The workflow picks them up automatically; nothing else changes.
 | `NOTARY_KEY_ID` | that key's ID |
 | `NOTARY_ISSUER_ID` | the issuer ID shown above the keys list |
 
-Everything is hardened-runtime signed, inside out: the bundled `yt-dlp`, `ffmpeg` and
-`ffprobe` first (with `scripts/helper.entitlements`, because yt-dlp is a PyInstaller build
-that loads its own Python libraries), then the app, then the DMG. With the notary key as
-well, the app and the DMG are notarized and stapled, so they open offline.
+The download tools use the hardened runtime in both configurations.
+`scripts/helper.entitlements` lets yt-dlp load its bundled Python libraries.
+The app and Sparkle components are signed inside out. Developer ID builds
+also enable the hardened runtime for these components. With the notary key,
+the app and DMG are notarized and stapled so they can open offline.
 
 ## Bundled tools
 

@@ -19,8 +19,11 @@ nonisolated struct VideoMetadata: Decodable {
     var id: String
     var title: String
     var fileExtension: String?
+    var vcodec: String?
+    var acodec: String?
     var thumbnail: String?
     var webpageURL: String?
+    var webpageURLDomain: String?
     var width: Int?
     var height: Int?
     var duration: Double?
@@ -45,8 +48,10 @@ nonisolated struct VideoMetadata: Decodable {
         case id
         case title
         case fileExtension = "ext"
+        case vcodec, acodec
         case thumbnail
         case webpageURL = "webpage_url"
+        case webpageURLDomain = "webpage_url_domain"
         case width
         case height
         case duration
@@ -262,7 +267,7 @@ nonisolated struct YTDLPClient: Sendable {
                 )
                 return
             }
-            throw YTDLPError(message: Self.meaningfulError(report.errors)
+            throw YTDLPError(message: Self.meaningfulError(report.errors, arguments: arguments)
                 ?? "yt-dlp exited with code \(process.terminationStatus).")
         }
         if let event = try report.finalEvent(workspace: workspace, arguments: extraArguments) { onEvent(event) }
@@ -320,8 +325,13 @@ nonisolated struct YTDLPClient: Sendable {
         }
     }
 
-    private static func meaningfulError(_ lines: [String]) -> String? {
-        lines.first?
+    private static func meaningfulError(_ lines: [String], arguments: [String] = []) -> String? {
+        if arguments.contains(AudioOutput.copyOriginal),
+           lines.contains(where: { $0.localizedCaseInsensitiveContains("audio conversion failed") })
+        {
+            return "Danny couldn’t copy the original audio. Try MP3 or M4A."
+        }
+        return lines.first?
             .replacingOccurrences(of: "ERROR: ", with: "")
             .trimmingCharacters(in: .whitespaces)
     }

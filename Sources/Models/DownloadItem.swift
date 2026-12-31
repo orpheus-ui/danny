@@ -59,7 +59,9 @@ struct DownloadItem: Identifiable, Codable, Hashable {
     var addedAt: Date
     /// The site's id for the video, from the probe; names its files `… [id].ext`.
     var videoID: String?
-    /// The quality picked for this item; nil follows the setting.
+    /// A one-off selection in Enter URL. Older items and ordinary paste or drop follow the default.
+    var qualityOverride: QualityPreset?
+    /// The choice made on an Ask each time card.
     var quality: QualityChoice?
     /// While choosing: the options on the card, and when the default starts.
     var qualityOptions: [QualityOption]?
@@ -147,7 +149,7 @@ enum ClipboardPolicy: String, CaseIterable, Identifiable {
 
 /// The destination and format a download started with. Resume reuses them whatever the
 /// settings say by then, so yt-dlp continues its `.part` files instead of starting over.
-struct DownloadRun: Codable, Hashable {
+nonisolated struct DownloadRun: Codable, Hashable, Sendable {
     var directory: URL
     /// Stream selection reused by the probe and the download.
     var format: [String]

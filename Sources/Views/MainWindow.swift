@@ -12,6 +12,9 @@ struct MainWindow: View {
     @State private var showConsentAlert = false
     @State private var pendingSnifferURL: URL?
     @State private var manualURL = ""
+    @State private var audioPasteRequested = false
+    @State private var audioPaste: AudioPaste?
+    @State private var invalidAudioLink = false
     @State private var isSearching = false
     @State private var isDropTargeted = false
     /// The card the keys act on: clicked, or moved to with the arrow keys. Shown by its stroke.
@@ -27,6 +30,14 @@ struct MainWindow: View {
         }
         .ignoresSafeArea()
         .trackingWindowVisibility()
+        .focusedSceneValue(\.pasteAudio, audioShortcut)
+        .onChange(of: audioPasteRequested) { pasteAsAudio() }
+        .sheet(item: $audioPaste) { PasteAudioSheet(request: $0) }
+        .alert("No web link on the clipboard", isPresented: $invalidAudioLink) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Copy an HTTP or HTTPS link, then choose Paste as Audio again.")
+        }
         .alert("Open the capture browser?", isPresented: $showConsentAlert) {
             Button("Open Browser") {
                 settings.browserConsentGiven = true
@@ -45,8 +56,8 @@ struct MainWindow: View {
             """)
         }
         .sheet(isPresented: $manager.pendingManualAdd) {
-            AddURLSheet(url: $manualURL) { url in
-                _ = manager.add(url: url)
+            AddURLSheet(url: $manualURL) { url, preset in
+                _ = manager.add(url: url, qualityOverride: preset)
                 manualURL = ""
             }
         }
@@ -194,6 +205,7 @@ struct MainWindow: View {
                 sortOrder: $manager.sortOrder,
                 onBrowser: { requestBrowser(url: nil) },
                 onPaste: pasteFromClipboard,
+                onPasteAudio: pasteAsAudio,
                 onEnterURL: { manager.pendingManualAdd = true },
                 activity: { QueueActivity.of(manager.itemsWithProgress) },
                 canPauseAll: manager.canPauseAll,
@@ -256,6 +268,26 @@ struct MainWindow: View {
     private func pasteFromClipboard() {
         guard let url = LinkIntake.pasteboardLink() else { return }
         manager.add(url: url)
+    }
+
+    /// Only the front download window owns the shortcut. Leave it to the
+    /// text editor while typing, and keep it out of sheets and Quick Look.
+    private var audioShortcut: Binding<Bool>? {
+        guard canPasteAudio, !isSearching || listFocused else { return nil }
+        return $audioPasteRequested
+    }
+
+    private var canPasteAudio: Bool {
+        audioPaste == nil && !invalidAudioLink && !manager.pendingManualAdd && !showConsentAlert && previewURL == nil
+    }
+
+    private func pasteAsAudio() {
+        guard canPasteAudio else { return }
+        guard let request = AudioPaste(url: LinkIntake.pasteboardLink(), defaults: settings.qualityPreset) else {
+            invalidAudioLink = true
+            return
+        }
+        audioPaste = request
     }
 }
 

@@ -2,7 +2,8 @@ import SwiftUI
 
 struct AddURLSheet: View {
     @Binding var url: String
-    let onAdd: (URL) -> Void
+    let onAdd: (URL, QualityPreset?) -> Void
+    @State private var qualityOverride = DownloadPresetSelection()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -13,6 +14,7 @@ struct AddURLSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 12, design: .monospaced))
                 .onSubmit(submit)
+            DownloadPresetPicker(selection: $qualityOverride)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -31,7 +33,7 @@ struct AddURLSheet: View {
               let scheme = trimmed.scheme?.lowercased(), ["http", "https"].contains(scheme),
               trimmed.host?.isEmpty == false
         else { return }
-        onAdd(trimmed)
+        onAdd(trimmed, qualityOverride.preset)
         dismiss()
     }
 }

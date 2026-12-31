@@ -81,12 +81,29 @@ struct QualityTests {
     }
 
     @Test
+    func `an audio-only stream with an unspecified codec can supply the preferred video`() throws {
+        let json = #"""
+        [
+            {"format_id":"high","height":2160,"vcodec":"vp9","acodec":"none"},
+            {"format_id":"low","height":1080,"vcodec":"avc1","acodec":"mp4a"},
+            {"format_id":"audio","vcodec":"none","filesize":20},
+            {"format_id":"images","vcodec":"none","acodec":"none","filesize":100}
+        ]
+        """#
+        let streams = try JSONDecoder().decode([FormatInfo].self, from: Data(json.utf8))
+        let options = QualitySelection.options(from: streams, format: .highest, codec: .vp9)
+        #expect(options.map(\.label) == ["4K", "Audio"])
+        #expect(options.last?.bytes == 20)
+    }
+
+    @Test
     func `video arguments cap the height and prefer compatible codecs`() {
         let arguments = QualitySelection.arguments(for: .video(maxHeight: 1080), format: .compatible)
         let selector = arguments[1]
         #expect(arguments[0] == "-f")
-        #expect(selector.hasPrefix("bv[vcodec~='^(avc1|h264|hvc1|hev1|h265)'][height<=1080]+ba[acodec^=mp4a]/"
-                + "b[vcodec~='^(avc1|h264|hvc1|hev1|h265)'][height<=1080][acodec^=mp4a]/"))
+        let video = "[vcodec~='(?i)^(avc1|h264|hvc1|hev1|h265)'][height<=1080]"
+        #expect(selector.hasPrefix("bv*\(video)[acodec~='^(none$|mp4a)']+ba[acodec^=mp4a]/"
+                + "b\(video)[acodec^=mp4a]/"))
         #expect(selector.hasSuffix("/bv*+ba/b"))
         #expect(arguments.dropFirst(2).prefix(2) == ["--merge-output-format", "mp4/mkv"])
         #expect(arguments.contains("--remux-video"))

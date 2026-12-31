@@ -134,6 +134,8 @@ expect "merge VP9 + Opus into WebM" merged.webm "video:vp9 audio:opus" \
   -i "$MEDIA/video-vp9.webm" -i "$MEDIA/audio-opus.webm" -c copy -map 0:v:0 -map 1:a:0
 expect "merge H.264 + AAC into MKV" merged.mkv "video:h264 audio:aac" \
   -i "$MEDIA/video-h264.mp4" -i "$MEDIA/audio-aac.m4a" -c copy -map 0:v:0 -map 1:a:0
+expect "remux a compatible single file to the preferred MP4 container" preferred.mp4 "video:h264 audio:aac" \
+  -i "$WORK/merged.mkv" -map 0 -dn -ignore_unknown -c copy -movflags +faststart
 
 # HLS: the fixup after yt-dlp's native downloader, then ffmpeg as the downloader.
 copy=(-map 0 -dn -ignore_unknown -c copy)

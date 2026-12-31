@@ -36,11 +36,18 @@ extension DownloadManager {
     /// started with: with new settings yt-dlp would start over and leave its `.part`
     /// files behind. Otherwise they come from the current settings, and nil means the
     /// card now waits for an answer.
-    func destination(for itemID: UUID, url: URL, metadata: VideoMetadata) async throws -> DownloadRun? {
+    func destination(
+        for itemID: UUID,
+        url: URL,
+        metadata: VideoMetadata,
+        preset: QualityPreset,
+    ) async throws -> DownloadRun? {
         if let item = items.first(where: { $0.id == itemID }), var kept = item.run {
             if kept.extractsAudio {
                 let shared = items.contains { $0.id != itemID && $0.videoID == item.videoID && $0.status.isActive }
-                try kept.stageLegacyAudio(for: item, shared: shared)
+                let source = LegacyAudioSource(item, metadata: metadata)
+                try await kept.stageLegacyAudio(for: source, shared: shared)
+                try Task.checkCancellation()
                 if kept != item.run {
                     updateItem(itemID) { $0.run = kept }
                     saveSoon()
@@ -48,14 +55,17 @@ extension DownloadManager {
             }
             return kept
         }
-        guard let choice = qualityChoice(for: itemID, metadata: metadata) else { return nil }
-        let audio = settings.audioOutput
-        let format = QualitySelection.arguments(for: choice, format: settings.format, audio: audio)
+        guard let choice = qualityChoice(for: itemID, metadata: metadata, preset: preset) else { return nil }
+        let format = preset.arguments(for: choice)
         let directory = downloadDirectory(for: url)
         guard var output = try await existingFileCheck(for: itemID, videoID: metadata.id, choice: choice, in: directory)
         else { return nil }
         if choice == .audio {
-            output += audio.outputArguments(sourceExtension: metadata.fileExtension, thumbnail: metadata.thumbnail)
+            output += preset.audio.outputArguments(
+                sourceExtension: metadata.fileExtension, thumbnail: metadata.thumbnail,
+            )
+        } else {
+            output += preset.videoOutputArguments(for: metadata)
         }
         let started = DownloadRun(directory: directory, format: format, output: output)
         updateItem(itemID) { $0.run = started }

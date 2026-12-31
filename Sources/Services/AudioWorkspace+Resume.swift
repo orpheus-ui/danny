@@ -22,7 +22,36 @@ nonisolated extension AudioWorkspace {
     }
 }
 
-extension DownloadRun {
+/// Only the fields needed to identify a transfer in the old shared folder.
+nonisolated struct LegacyAudioSource: Sendable {
+    let id: UUID
+    let videoID: String?
+    let title: String
+    let domain: String
+
+    @MainActor init(_ item: DownloadItem, metadata: VideoMetadata? = nil) {
+        id = item.id
+        videoID = item.videoID
+        title = item.title
+        let url = metadata?.webpageURL.flatMap(URL.init(string:)) ?? item.sourceURL
+        var host = url.host ?? item.host
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        if let port = url.port { host += ":\(port)" }
+        domain = metadata?.webpageURLDomain ?? host
+    }
+
+    /// yt-dlp cuts the UTF-8 bytes before sanitizing, dropping a split scalar.
+    func renderedTitle(limit: Int) -> String {
+        var prefix = ""
+        for scalar in title.unicodeScalars {
+            guard prefix.utf8.count + scalar.utf8.count <= limit else { break }
+            prefix.unicodeScalars.append(scalar)
+        }
+        return ExistingFiles.filenameID(prefix)
+    }
+}
+
+nonisolated extension DownloadRun {
     var extractsAudio: Bool { output.contains("-x") || format.contains("-x") }
 
     /// Older runs stored extraction after the selector. Keep the original
@@ -35,7 +64,8 @@ extension DownloadRun {
 
     /// Migrate on first resume so opening history never needs to touch the
     /// download folder. Keep the template, including any Keep Both number.
-    mutating func stageLegacyAudio(for item: DownloadItem, shared: Bool) throws {
+    @concurrent mutating func stageLegacyAudio(for item: LegacyAudioSource, shared: Bool) async throws {
+        try Task.checkCancellation()
         separateAudioArguments()
         let workspace = AudioWorkspace(in: directory, id: item.id)
         guard let index = output.lastIndex(of: "-o"), output.indices.contains(index + 1) else {
@@ -45,33 +75,42 @@ extension DownloadRun {
         let template = URL(fileURLWithPath: output[index + 1])
         guard template.deletingLastPathComponent().path != workspace.folder.path else { return }
         let files = shared ? [] : legacyAudioPartials(for: item)
+        try Task.checkCancellation()
         output[index + 1] = workspace.folder.appendingPathComponent(template.lastPathComponent).path
         guard !files.isEmpty else { return }
         _ = try AudioWorkspace.prepare(in: directory, arguments: &output)
         for file in files {
+            try Task.checkCancellation()
             let destination = workspace.folder.appendingPathComponent(file.lastPathComponent)
             guard !FileManager.default.fileExists(atPath: destination.path) else { continue }
             try FileManager.default.moveItem(at: file, to: destination)
         }
     }
 
+    @concurrent func removeAudioPartials(for item: LegacyAudioSource, shared: Bool) async {
+        AudioWorkspace(in: directory, id: item.id).clean()
+        guard !shared else { return }
+        for file in legacyAudioPartials(for: item) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
     /// In a shared folder the ID alone can't identify the card's transfer.
     /// Require its original naming scheme, suffix and a media transfer extension.
-    func legacyAudioPartials(for item: DownloadItem) -> [URL] {
+    private func legacyAudioPartials(for item: LegacyAudioSource) -> [URL] {
         guard extractsAudio, let videoID = item.videoID, let index = output.lastIndex(of: "-o"),
               output.indices.contains(index + 1) else { return [] }
         let template = URL(fileURLWithPath: output[index + 1])
         let name = template.lastPathComponent
         let ext = ".%(ext)s"
         guard template.deletingLastPathComponent().path == directory.path, name.hasSuffix(ext),
-              let layout = FilenameTemplate.allCases.first(where: { name.hasPrefix($0.ytdlp) }),
-              item.title.utf8.count <= (layout == .title ? 120 : 100) else { return [] }
+              let layout = FilenameTemplate.allCases.first(where: { name.hasPrefix($0.ytdlp) }) else { return [] }
         let number = String(name.dropFirst(layout.ytdlp.count).dropLast(ext.count))
         guard number.isEmpty || number.range(of: #"^ \([0-9]+\)$"#, options: .regularExpression) != nil else {
             return []
         }
-        let title = ExistingFiles.filenameID(item.title)
-        let site = layout == .titleAndSite ? " - \(item.host)" : ""
+        let title = item.renderedTitle(limit: layout == .title ? 120 : 100)
+        let site = layout == .titleAndSite ? " - \(ExistingFiles.filenameID(item.domain))" : ""
         let date = layout == .dateAndTitle ? #"(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|undated) - "# : ""
         let stem = "\(title)\(site) [\(ExistingFiles.filenameID(videoID))]\(number)"
         let media = ExistingFiles.videoExtensions.union(ExistingFiles.audioExtensions).joined(separator: "|")

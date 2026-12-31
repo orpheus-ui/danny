@@ -95,12 +95,13 @@ final class DownloadManager {
     }
 
     @discardableResult
-    func add(url: URL) -> Bool {
+    func add(url: URL, qualityOverride: QualityPreset? = nil) -> Bool {
         let normalized = Self.normalize(url)
         if items.contains(where: { Self.normalize($0.sourceURL) == normalized && $0.status.isActive }) {
             return false
         }
         var item = DownloadItem(url: normalized)
+        item.qualityOverride = qualityOverride
         item.title = normalized.host ?? normalized.absoluteString
         items.insert(item, at: 0)
         saveSoon()
@@ -186,6 +187,8 @@ final class DownloadManager {
 
         guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
         let url = items[index].sourceURL
+        // Keep the same settings through the probe, sign-in retries and the download.
+        let preset = items[index].qualityOverride ?? settings.qualityPreset
 
         guard engineIsInstalled(for: itemID) else { return }
 
@@ -203,12 +206,9 @@ final class DownloadManager {
         var cookies = signedIn
 
         do {
-            guard let metadata = try await probe(itemID: itemID, url: url, signedIn: &cookies),
-                  let started = try await destination(
-                      for: itemID,
-                      url: url,
-                      metadata: metadata,
-                  ) else { return }
+            guard let metadata = try await probe(itemID: itemID, url: url, signedIn: &cookies, preset: preset),
+                  let started = try await destination(for: itemID, url: url, metadata: metadata, preset: preset)
+            else { return }
 
             let path = try await download(
                 itemID: itemID, url: url, arguments: cookies + started.format + started.output, signedIn: signedIn,

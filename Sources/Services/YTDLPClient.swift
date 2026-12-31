@@ -142,12 +142,20 @@ nonisolated struct YTDLPClient: Sendable {
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private func runKey(_ url: URL, in directory: URL, extraArguments: [String]) -> String {
+        let section = extraArguments.lastIndex(of: "--download-sections")
+            .flatMap { extraArguments.dropFirst($0 + 1).first }
+        return directory.path + "\n" + url.absoluteString + (section.map { "\n" + $0 } ?? "")
+    }
+
+    func downloadWorker(for url: URL, in directory: URL, extraArguments: [String]) -> Task<Void, Never>? {
+        Self.lastRuns.withLock { $0[runKey(url, in: directory, extraArguments: extraArguments)] }
+    }
+
     func downloadStream(
         url: URL, into directory: URL, binaries: Binaries, extraArguments: [String] = [],
     ) -> AsyncThrowingStream<DownloadEvent, Error> {
-        let section = extraArguments.lastIndex(of: "--download-sections")
-            .flatMap { extraArguments.dropFirst($0 + 1).first }
-        let key = directory.path + "\n" + url.absoluteString + (section.map { "\n" + $0 } ?? "")
+        let key = runKey(url, in: directory, extraArguments: extraArguments)
         return AsyncThrowingStream { continuation in
             let task = Self.lastRuns.withLock { runs in
                 let previous = runs[key]

@@ -41,7 +41,7 @@ extension DownloadManager {
     /// batch, and normal downloads still go through the queue's own limits.
     func resumeFollowingCheck() {
         let state = followingState
-        guard !state.isChecking, !state.pending.isEmpty else { return }
+        guard !activity.installingUpdate, !state.isChecking, !state.pending.isEmpty else { return }
         state.waitingForNetwork = !canCheckFollowing
         guard !state.waitingForNetwork else { return }
         while let id = state.pending.popLast() {

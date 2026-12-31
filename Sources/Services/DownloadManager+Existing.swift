@@ -200,7 +200,7 @@ extension DownloadManager {
         guard let videoID = item.outputID else { return }
         // The run's own folder too: the settings may have moved on since it started.
         let folders = (item.run.map { [$0.directory] } ?? []) + directories(for: item.sourceURL)
-        Task {
+        activity.track { [self] in
             await run?.value
             try? await Task.sleep(for: .seconds(1))
             // A paused clip starts from its selected time again. Its old FFmpeg output cannot resume.

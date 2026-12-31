@@ -18,6 +18,7 @@ nonisolated struct RequestedFormat: Decodable {
 nonisolated struct VideoMetadata: Decodable {
     var id: String
     var title: String
+    var fileExtension: String?
     var thumbnail: String?
     var webpageURL: String?
     var width: Int?
@@ -43,6 +44,7 @@ nonisolated struct VideoMetadata: Decodable {
     enum CodingKeys: String, CodingKey {
         case id
         case title
+        case fileExtension = "ext"
         case thumbnail
         case webpageURL = "webpage_url"
         case width
@@ -202,6 +204,7 @@ nonisolated struct YTDLPClient: Sendable {
     @concurrent
     private func runDownload(
         url: URL, into directory: URL, binaries: Binaries, extraArguments: [String],
+        alreadySaved: Set<String> = [],
         onEvent: @escaping @Sendable (DownloadEvent) -> Void,
     ) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -216,6 +219,8 @@ nonisolated struct YTDLPClient: Sendable {
             arguments += ["--ffmpeg-location", ffmpeg.path]
         }
         arguments += binaries.runtimeArguments + SystemProxy.current() + extraArguments
+        let workspace = try AudioWorkspace.prepare(in: directory, arguments: &arguments)
+        defer { workspace?.clean(keepingPartials: Task.isCancelled) }
         arguments.append(url.absoluteString)
 
         let process = Process()
@@ -232,20 +237,12 @@ nonisolated struct YTDLPClient: Sendable {
             if process.isRunning { process.terminate() }
         }
 
-        var failureLines: [String] = []
-        var outputPath: String?
+        var report = DownloadReport(alreadySaved: alreadySaved)
 
         try await Self.running(process) {
             for await line in stdout.lines {
-                if line.hasPrefix("FILE:") {
-                    let path = String(line.dropFirst(5))
-                    if !path.isEmpty { outputPath = path }
-                    continue
-                }
-                if let event = Self.parseEvent(line) {
+                if let event = report.read(line, staged: workspace != nil) {
                     onEvent(event)
-                } else if line.contains("ERROR") {
-                    failureLines.append(line)
                 } else if line.hasPrefix("WARNING") {
                     // Kept in the system log: they explain thin format lists (`log show
                     // --predicate 'subsystem == "app.danny.desktop"'`).
@@ -256,16 +253,25 @@ nonisolated struct YTDLPClient: Sendable {
 
         try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
-            throw YTDLPError(message: Self.meaningfulError(failureLines)
+            let completed = try report.recoverTracks(in: workspace)
+            if let workspace, let retry = report.artwork.retryArguments(for: extraArguments, errors: report.errors) {
+                try workspace.clearForArtworkRetry()
+                try await runDownload(
+                    url: url, into: directory, binaries: binaries, extraArguments: retry,
+                    alreadySaved: completed, onEvent: onEvent,
+                )
+                return
+            }
+            throw YTDLPError(message: Self.meaningfulError(report.errors)
                 ?? "yt-dlp exited with code \(process.terminationStatus).")
         }
-        if let outputPath { onEvent(.outputFile(outputPath)) }
+        if let event = try report.finalEvent(workspace: workspace, arguments: extraArguments) { onEvent(event) }
     }
 
     static func downloadArguments(in directory: URL, progressTemplate: String) -> [String] {
         [
             "--newline", "--no-playlist", "--progress",
-            "--print", "after_move:FILE:%(filepath)s",
+            "--print", "after_move:%(playlist_index&TRACK|FILE)s:%(filepath)s",
             "--progress-template", progressTemplate,
             "--progress-template", "postprocess:@PP|%(progress.postprocessor)s|%(progress.status)s",
             // Only speeds up fragmented streams (DASH, HLS); more than ~8 invites rate limits.

@@ -31,7 +31,8 @@ extension DownloadManager {
         let item = items.first(where: { $0.id == itemID })
         let preset = item?.quality ?? settings.quality.choice
         let presetArguments = item?.run?.format
-            ?? preset.map { QualitySelection.arguments(for: $0, format: settings.format) } ?? []
+            ?? preset.map { QualitySelection.arguments(for: $0, format: settings.format, audio: settings.audioOutput) }
+            ?? []
         let arguments = await youTubeTokens.arguments(cookies + presetArguments, for: url)
         let metadata = try await client.probe(url: url, binaries: binaries, extraArguments: arguments)
         guard !Task.isCancelled, items.contains(where: { $0.id == itemID && $0.status == .resolving })

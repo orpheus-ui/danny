@@ -202,3 +202,136 @@ struct YTDLPClientTests {
         #expect(ContinuousClock.now - start < .seconds(5))
     }
 }
+
+extension YTDLPClientTests {
+    @Test(arguments: [true, false])
+    func `audio stages its input and artwork and publishes only the completed file`(succeeds: Bool) async throws {
+        let folder = scratch.folder()
+        let staging = folder.appendingPathComponent(".danny-audio-\(UUID())")
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let video = folder.appendingPathComponent("Clip [a：b].mp4")
+        let cover = folder.appendingPathComponent("Clip [a：b].webp")
+        try Data([1]).write(to: video)
+        try Data([2]).write(to: cover)
+        let binary = try fakeYTDLP("""
+        cd '\(staging.path)' || exit 1
+        touch 'Clip [a：b].webp'
+        \(succeeds ? "true" : "exit 1")
+        touch 'Clip [a：b].mp3'
+        echo "FILE:$PWD/Clip [a：b].mp3"
+        """)
+        let stream = try YTDLPClient().downloadStream(
+            url: #require(URL(string: "https://example.com/clip")), into: folder, binaries: binary,
+            extraArguments: YTDLPClient.outputArguments(in: staging) + ["-x"],
+        )
+        let final = folder.appendingPathComponent("Clip [a：b].mp3")
+        var events: [DownloadEvent] = []
+        do {
+            for try await event in stream {
+                events.append(event)
+            }
+            #expect(succeeds)
+        } catch is YTDLPError {
+            #expect(!succeeds)
+        }
+        #expect(events == (succeeds ? [.outputFile(final.path)] : []))
+        #expect(FileManager.default.fileExists(atPath: final.path) == succeeds)
+        #expect(!FileManager.default.fileExists(atPath: staging.path))
+        #expect(try Data(contentsOf: video) == Data([1]))
+        #expect(try Data(contentsOf: cover) == Data([2]))
+    }
+
+    @Test func `audio keeps all tracks from one page when the engine repeats a path`() async throws {
+        let folder = scratch.folder()
+        let staging = AudioWorkspace(in: folder, id: UUID()).folder
+        let binary = try fakeYTDLP("""
+        cd '\(staging.path)' || exit 1
+        for name in 'Track 1 [a]' 'Track 2 [b]'; do
+            touch "$name.mp3"
+            echo "FILE:$PWD/$name.mp3"
+            echo "FILE:$PWD/$name.mp3"
+        done
+        """)
+        let stream = try YTDLPClient().downloadStream(
+            url: #require(URL(string: "https://example.com/tracks")), into: folder, binaries: binary,
+            extraArguments: YTDLPClient.outputArguments(in: staging) + ["-x"],
+        )
+        var events: [DownloadEvent] = []
+        for try await event in stream {
+            events.append(event)
+        }
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        #expect(files == ["Track 1 [a].mp3", "Track 2 [b].mp3"])
+        #expect(events == [.outputFile(folder.appendingPathComponent("Track 2 [b].mp3").path)])
+    }
+
+    @Test(arguments: [true, false])
+    func `a late audio collision respects Keep Both or asks about the new file`(keepBoth: Bool) async throws {
+        let folder = scratch.folder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let staging = AudioWorkspace(in: folder, id: UUID()).folder
+        let existing = folder.appendingPathComponent("Track [a] (2).mp3")
+        try Data([1]).write(to: existing)
+        try Data([2]).write(to: folder.appendingPathComponent("Track [a].mp3"))
+        let binary = try fakeYTDLP("""
+        cd '\(staging.path)' || exit 1
+        touch 'Track [a] (2).mp3'
+        echo "FILE:$PWD/Track [a] (2).mp3"
+        """)
+        let stream = try YTDLPClient().downloadStream(
+            url: #require(URL(string: "https://example.com/track")), into: folder, binaries: binary,
+            extraArguments: YTDLPClient.outputArguments(in: staging) + ["-x"] + (keepBoth ? ["--no-overwrites"] : []),
+        )
+        var events: [DownloadEvent] = []
+        for try await event in stream {
+            events.append(event)
+        }
+        let next = folder.appendingPathComponent("Track [a] (3).mp3")
+        #expect(events == [keepBoth ? .outputFile(next.path) : .alreadyDownloaded(existing.path)])
+        #expect(FileManager.default.fileExists(atPath: next.path) == keepBoth)
+        #expect(try Data(contentsOf: existing) == Data([1]))
+    }
+
+    @Test(arguments: [true, false])
+    func `a later failure keeps earlier completed tracks exactly once`(retryCover: Bool) async throws {
+        let folder = scratch.folder()
+        let staging = AudioWorkspace(in: folder, id: UUID()).folder
+        let binary = try fakeYTDLP("""
+        cd '\(staging.path)' || exit 1
+        touch 'Track 1 [a].mp3'
+        echo "TRACK:$PWD/Track 1 [a].mp3"
+        for arg in "$@"; do
+            if [ "$arg" = "--embed-thumbnail" ]; then
+                echo '@PP|ExtractAudio|finished'
+                echo '@PP|EmbedThumbnail|started'
+                echo 'ERROR: Postprocessing: Conversion failed!'
+                exit 1
+            fi
+        done
+        touch 'Track 2 [b].mp3'
+        if [ '\(retryCover)' = 'true' ]; then
+            echo "TRACK:$PWD/Track 2 [b].mp3"
+        else
+            echo 'ERROR: Audio conversion failed'
+            exit 1
+        fi
+        """)
+        let args = YTDLPClient.outputArguments(in: staging) + ["-x"] + (retryCover ? ["--embed-thumbnail"] : [])
+        let stream = try YTDLPClient().downloadStream(
+            url: #require(URL(string: "https://example.com/tracks")), into: folder, binaries: binary,
+            extraArguments: args,
+        )
+        var events: [DownloadEvent] = []
+        do {
+            for try await event in stream {
+                events.append(event)
+            }
+            #expect(retryCover)
+        } catch is YTDLPError {
+            #expect(!retryCover)
+        }
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        #expect(files == (retryCover ? ["Track 1 [a].mp3", "Track 2 [b].mp3"] : ["Track 1 [a].mp3"]))
+        #expect(events.count == (retryCover ? 1 : 0))
+    }
+}

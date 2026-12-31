@@ -57,6 +57,9 @@ Paste a link, watch it download, get a file. Native, light and private.
   site's own page
 - **Quality and format:** best, a resolution cap or audio only, or **Ask** to pick
   from the formats on the card
+- **Audio only** saves MP3, M4A or the original audio, including cover art and
+  chapters when supported. [Settings → Quality](docs/screenshots/audio-quality.png)
+  sets the bitrate for conversions. Matching audio streams keep their original bitrate.
 
 </td>
 <td width="50%" valign="top">

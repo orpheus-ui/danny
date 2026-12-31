@@ -13,12 +13,13 @@ struct QualitySettings: View {
                         Text(preference.label).tag(preference)
                     }
                 }
-                Picker("Format", selection: $settings.format) {
+                Picker("Video format", selection: $settings.format) {
                     ForEach(FormatPreference.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.radioGroup)
                 SettingsNote(formatNote)
             }
+            AudioSettingsSection()
         }
         .formStyle(.grouped)
     }

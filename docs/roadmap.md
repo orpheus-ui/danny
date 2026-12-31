@@ -1,8 +1,8 @@
 # Roadmap
 
-**Next release: v1.0.0. Current milestone: M1 — Match the design.**
-Finish the [M1 design checks](plans/2026-10-14-m1-match-the-design.md)
-before starting [audio formats and metadata](https://github.com/orpheus-ui/danny/issues/87).
+**Next release: v1.0.0. Current milestone: M4 — Smarter downloads.**
+The [M1 plan](plans/2026-10-14-m1-match-the-design.md) still tracks final
+visual sign-off against the design.
 
 The roadmap sets release scope and order. [GitHub milestones](https://github.com/orpheus-ui/danny/milestones)
 track individual issues and their acceptance criteria. [Plans](plans/) describe
@@ -60,7 +60,7 @@ references and measurement conditions. The remaining work is tracked in
 The four headline features are **following channels**, **audio mode**,
 **SponsorBlock and subtitles**, and **Send to Danny** from other apps.
 
-- [ ] [#87](https://github.com/orpheus-ui/danny/issues/87) Offer MP3, M4A and original audio with cover art and chapters.
+- [x] [#87](https://github.com/orpheus-ui/danny/issues/87) Offer MP3, M4A and original audio with cover art and chapters.
 - [ ] [#88](https://github.com/orpheus-ui/danny/issues/88) Extend quality presets with codec, container, bitrate and per-download overrides.
 - [ ] [#89](https://github.com/orpheus-ui/danny/issues/89) Select items from a playlist or channel.
 - [ ] [#90](https://github.com/orpheus-ui/danny/issues/90) Follow collections and fetch new episodes when Danny opens.

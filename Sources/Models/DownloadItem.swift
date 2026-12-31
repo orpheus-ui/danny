@@ -149,8 +149,9 @@ enum ClipboardPolicy: String, CaseIterable, Identifiable {
 /// settings say by then, so yt-dlp continues its `.part` files instead of starting over.
 struct DownloadRun: Codable, Hashable {
     var directory: URL
-    /// The format selection, and the `-o` (folder, name template, " (2)" suffix).
+    /// Stream selection reused by the probe and the download.
     var format: [String]
+    /// Naming, destination and any download-only postprocessing.
     var output: [String]
 }
 

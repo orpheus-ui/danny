@@ -1,13 +1,58 @@
 import Foundation
 
+/// A collection can finish individual entries before the process exits.
+nonisolated struct DownloadReport {
+    var errors: [String] = []
+    var outputs: [String] = []
+    var completedTracks: [String] = []
+    var alreadySaved: Set<String> = []
+    var artwork = ArtworkAttempt()
+
+    mutating func read(_ line: String, staged: Bool) -> DownloadEvent? {
+        artwork.observe(line)
+        if line.hasPrefix("TRACK:") {
+            let path = String(line.dropFirst(6))
+            guard !path.isEmpty, !alreadySaved.contains(path) else { return nil }
+            completedTracks.append(path)
+            outputs.append(path)
+            return nil
+        }
+        if line.hasPrefix("FILE:") {
+            let path = String(line.dropFirst(5))
+            if !path.isEmpty { outputs.append(path) }
+            return nil
+        }
+        if let event = YTDLPClient.parseEvent(line, staged: staged) { return event }
+        if line.contains("ERROR") { errors.append(line) }
+        return nil
+    }
+
+    /// A later entry can fail even though an earlier one completed after_move.
+    /// Preserve those tracks once, even if artwork recovery repeats the page.
+    func recoverTracks(in workspace: AudioWorkspace?) throws -> Set<String> {
+        guard let workspace, !completedTracks.isEmpty else { return alreadySaved }
+        _ = try workspace.publish(completedTracks, keepBoth: true)
+        return alreadySaved.union(completedTracks)
+    }
+
+    func finalEvent(workspace: AudioWorkspace?, arguments: [String]) throws -> DownloadEvent? {
+        if let workspace {
+            return try workspace.publish(outputs, keepBoth: arguments.contains("--no-overwrites"))
+        }
+        return outputs.last.map(DownloadEvent.outputFile)
+    }
+}
+
 // MARK: - Reading yt-dlp's output lines
 
 nonisolated extension YTDLPClient {
-    static func parseEvent(_ line: some StringProtocol) -> DownloadEvent? {
+    static func parseEvent(_ line: some StringProtocol, staged: Bool = false) -> DownloadEvent? {
         // Moving or remuxing a single file also runs postprocessors.
         if line == "@PP|Merger|started" { return .merging(true) }
         if line == "@PP|Merger|finished" { return .merging(false) }
-        return alreadyDownloadedPath(line).map(DownloadEvent.alreadyDownloaded) ?? parseProgressLine(line)
+        // A staged input belongs to a resumed run, never to the library.
+        if !staged, let path = alreadyDownloadedPath(line) { return .alreadyDownloaded(path) }
+        return parseProgressLine(line)
     }
 
     /// The path in yt-dlp's `[download] <path> has already been downloaded` line.

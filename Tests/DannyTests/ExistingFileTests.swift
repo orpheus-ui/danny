@@ -132,6 +132,54 @@ struct ExistingFileTests {
         #expect(engine.calledSuffixes == [""])
     }
 
+    @Test func `audio extraction never uses an existing video as a disposable input`() async throws {
+        try file("Clip [abc].mp4")
+        try file("Clip [abc] (2).webm")
+        let engine = FakeEngine()
+        let manager = try manager(engine)
+        manager.settings.quality = .audioOnly
+        try add(manager)
+        _ = try await settle(manager, until: .finished)
+        #expect(engine.calledSuffixes == [" (3)"])
+    }
+
+    @Test func `audio reserves the ID as rendered by the downloader`() async throws {
+        try file("Old title [abc：xyz].mp4")
+        try file("New title [abc：xyz] (2).webp")
+        try file("Reaction to [abc：xyz] (3).mp4 [other].mp4")
+        #expect(ExistingFiles.find(id: "abc:xyz", audio: false, in: folder) != nil)
+        #expect(await ExistingFiles.availableSuffix(id: "abc:xyz", in: folder, keepBoth: false) == " (3)")
+        #expect(await ExistingFiles.availableSuffix(id: "abc:xyz", in: folder, keepBoth: true) == " (3)")
+        #expect(ExistingFiles.find(id: "ABC:xyz", audio: false, in: folder) == nil)
+    }
+
+    @Test func `rendered IDs retain Unicode and escape timestamps and path separators`() async throws {
+        try file("Clip [Cafe\u{301}⧸12_30：end⧹].mp4")
+        let id = "Café/12:30:end\\"
+        #expect(ExistingFiles.find(id: id, audio: false, in: folder) != nil)
+        #expect(await ExistingFiles.availableSuffix(id: id, in: folder, keepBoth: false) == " (2)")
+    }
+
+    @Test(arguments: [ExistingFilePolicy.keepBoth, .replace])
+    func `audio keeps a free stem when other formats share an id`(policy: ExistingFilePolicy) async throws {
+        let old = try file("Clip [abc].m4a")
+        let other = try file("Older title [abc].opus")
+        try file("Clip [abc] (2).webm")
+        let engine = FakeEngine()
+        let manager = try manager(engine)
+        manager.moveToTrash = { try FileManager.default.removeItem(at: $0) }
+        manager.settings.quality = .audioOnly
+        manager.settings.audioFormat = .mp3
+        try add(manager)
+        let item = try await settle(manager, until: .existing)
+        #expect(same(item.existingFile?.path, old))
+        manager.resolveExisting(id: item.id, with: policy)
+        _ = try await settle(manager, until: .finished)
+        #expect(engine.calledSuffixes == [" (3)"])
+        #expect(FileManager.default.fileExists(atPath: old.path) == (policy == .keepBoth))
+        #expect(FileManager.default.fileExists(atPath: other.path))
+    }
+
     @Test func `keep both downloads beside the old file under the first free number`() async throws {
         try file("Clip [abc].mp4")
         try file("Clip [abc] (2).mp4")
@@ -172,7 +220,9 @@ struct ExistingFileTests {
         let old = try file("Clip [abc].mp4")
 
         let cancelled = Task {
-            try await manager.existingFileCheck(for: first.id, videoID: "abc", choice: .video(maxHeight: nil))
+            try await manager.existingFileCheck(
+                for: first.id, videoID: "abc", choice: .video(maxHeight: nil), in: folder,
+            )
         }
         cancelled.cancel()
         #expect(try await cancelled.value == nil)

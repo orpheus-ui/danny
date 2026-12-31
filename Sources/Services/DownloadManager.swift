@@ -168,6 +168,7 @@ final class DownloadManager {
         let url = items[index].sourceURL
         // Keep the same settings through the probe, sign-in retries and the download.
         let preset = items[index].qualityOverride ?? settings.qualityPreset
+        let clip = items[index].clip
 
         guard engineIsInstalled(for: itemID) else { return }
 
@@ -191,14 +192,15 @@ final class DownloadManager {
 
             let path = try await download(
                 itemID: itemID, url: url, arguments: cookies + started.format + started.output, signedIn: signedIn,
-                planned: metadata.plannedFiles,
+                planned: clip == nil ? metadata.plannedFiles : [:],
             )
             await finish(itemID: itemID, path: path)
         } catch is CancellationError {
             return
         } catch {
             if Task.isCancelled { return }
-            fail(itemID: itemID, message: Self.hinted(error.localizedDescription, updates: settings.keepsEngineCurrent))
+            let detail = clip?.failureMessage(error.localizedDescription) ?? error.localizedDescription
+            fail(itemID: itemID, message: Self.hinted(detail, updates: settings.keepsEngineCurrent))
         }
     }
 
@@ -250,7 +252,7 @@ final class DownloadManager {
                 endLiveProgress(itemID)
             }
         }
-        let selection = items[index].playlistDownloadArguments
+        let selection = (items[index].clip?.arguments ?? []) + items[index].playlistDownloadArguments
         for try await event in client.downloadStream(
             url: url, into: items[index].run?.directory ?? downloadDirectory(for: url), binaries: binaries,
             extraArguments: arguments + selection + sponsor + YTDLPClient.limitRateArguments(settings.speedLimit),

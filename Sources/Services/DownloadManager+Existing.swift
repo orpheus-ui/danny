@@ -30,7 +30,7 @@ extension DownloadManager {
             var arguments = YTDLPClient.outputArguments(
                 in: destination,
                 template: template,
-                suffix: suffix,
+                suffix: suffix, clip: item.clip,
             )
             if protectSubtitles || (audio && (item.existingFilePolicy ?? settings.existingFiles) == .keepBoth) {
                 arguments.append("--no-overwrites")
@@ -175,6 +175,10 @@ extension DownloadManager {
             return
         }
         // A match filter can skip a reordered clip and still exit successfully.
+        if item.clip != nil, path == nil {
+            fail(itemID: itemID, message: ClipRange.unsupported)
+            return
+        }
         if item.playlistIndex != nil, path == nil {
             fail(itemID: itemID, message: "This collection changed. Add its link again and choose the video.")
             return
@@ -193,7 +197,7 @@ extension DownloadManager {
     /// card's run is stopped first; yt-dlp gets a moment to exit before its files go,
     /// also when a Pause just stopped it and no run is left to wait for.
     func removePartials(of item: DownloadItem, after run: Task<Void, Never>?) {
-        guard let videoID = item.videoID else { return }
+        guard let videoID = item.outputID else { return }
         // The run's own folder too: the settings may have moved on since it started.
         let folders = (item.run.map { [$0.directory] } ?? []) + directories(for: item.sourceURL)
         Task {
@@ -201,13 +205,15 @@ extension DownloadManager {
             try? await Task.sleep(for: .seconds(1))
             if let run = item.run, run.extractsAudio {
                 guard !items.contains(where: { $0.id == item.id && $0.status.isActive }) else { return }
-                let shared = items.contains { $0.videoID == videoID && $0.status.isActive }
+                let shared = items.contains { $0.outputID == videoID && $0.status.isActive }
                 await run.removeAudioPartials(for: LegacyAudioSource(item), shared: shared)
                 return
             }
             // Another card for the same video (another link to it) may be using them.
-            guard !items.contains(where: { $0.videoID == videoID && $0.status.isActive }) else { return }
+            guard !items.contains(where: { $0.outputID == videoID && $0.status.isActive }) else { return }
             for file in folders.flatMap({ ExistingFiles.partials(id: videoID, in: $0) }) {
+                // Direct clips use a single FFmpeg writer, never intermediate merge tracks.
+                if item.clip != nil, !file.pathExtension.lowercased().hasPrefix("part") { continue }
                 try? FileManager.default.removeItem(at: file)
             }
         }

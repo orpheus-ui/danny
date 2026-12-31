@@ -70,6 +70,7 @@ struct QualityOption: Codable, Hashable, Identifiable, Sendable {
 /// One format the site offers, as the probe lists it.
 nonisolated struct FormatInfo: Decodable, Sendable {
     var formatID: String
+    var transport: String?
     var fileExtension: String?
     var height: Int?
     var vcodec: String?
@@ -79,6 +80,7 @@ nonisolated struct FormatInfo: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case formatID = "format_id"
+        case transport = "protocol"
         case fileExtension = "ext"
         case height, vcodec, acodec, filesize
         case filesizeApprox = "filesize_approx"

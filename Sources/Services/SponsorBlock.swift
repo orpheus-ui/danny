@@ -4,7 +4,7 @@ import Foundation
 extension SponsorBlockMode {
     /// Consent is read at launch, including resumes. Never persist lookup flags in a run.
     func arguments(for item: DownloadItem) -> [String] {
-        guard self != .off, let run = item.run, !run.extractsAudio,
+        guard self != .off, item.clip == nil, let run = item.run, !run.extractsAudio,
               let host = item.sourceURL.host()?.lowercased(),
               host == "youtube.com" || host.hasSuffix(".youtube.com") || host == "youtu.be",
               let id = YouTubeTokens.videoID(in: item.sourceURL), item.videoID == id else { return [] }

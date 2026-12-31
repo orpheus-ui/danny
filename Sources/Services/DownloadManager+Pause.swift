@@ -74,10 +74,13 @@ extension DownloadManager {
         }
         guard let choice = qualityChoice(for: itemID, metadata: metadata, preset: preset),
               let extras = videoExtras(for: itemID, choice: choice, metadata: metadata) else { return nil }
-        let format = preset.arguments(for: choice)
+        let clip = items.first { $0.id == itemID }?.clip
+        let selection = preset.arguments(for: choice)
+        let format = clip?.selection(selection) ?? selection
         let directory = downloadDirectory(for: url)
         guard var output = try await existingFileCheck(
-            for: itemID, videoID: metadata.id, choice: choice, in: directory, subtitles: extras.contains("--sub-langs"),
+            for: itemID, videoID: metadata.id + (clip?.fileSuffix ?? ""),
+            choice: choice, in: directory, subtitles: extras.contains("--sub-langs"),
         ) else { return nil }
         if choice == .audio {
             output += preset.audio.outputArguments(
@@ -86,6 +89,7 @@ extension DownloadManager {
         } else {
             output += preset.videoOutputArguments(for: metadata) + extras
         }
+        if clip != nil { output.removeAll { $0 == "--embed-chapters" } }
         let started = DownloadRun(directory: directory, format: format, output: output)
         updateItem(itemID) { $0.run = started }
         saveSoon()

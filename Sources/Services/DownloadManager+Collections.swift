@@ -22,6 +22,7 @@ extension DownloadManager {
 
     static func downloadKey(for item: DownloadItem) -> String {
         downloadKey(item.sourceURL, indexedID: item.playlistIndex == nil ? nil : item.collectionEntryID)
+            + (item.clip.map { "\n" + $0.section } ?? "")
     }
 
     func hasActiveDownload(matching key: String) -> Bool {
@@ -29,10 +30,11 @@ extension DownloadManager {
     }
 
     @discardableResult
-    func add(url: URL, qualityOverride: QualityPreset? = nil) -> Bool {
+    func add(url: URL, qualityOverride: QualityPreset? = nil, clip: ClipRange? = nil) -> Bool {
         let normalized = Self.normalize(url)
-        guard !hasActiveDownload(matching: Self.downloadKey(normalized)) else { return false }
         var item = DownloadItem(url: normalized)
+        item.clip = clip
+        guard !hasActiveDownload(matching: Self.downloadKey(for: item)) else { return false }
         item.qualityOverride = qualityOverride
         item.title = normalized.host ?? normalized.absoluteString
         enqueue([item])
@@ -80,7 +82,7 @@ extension DownloadManager {
         var videos = Set<String>()
         for item in items where item.status.isActive || (skipFinished && item.status == .finished) {
             active.insert(Self.downloadKey(for: item))
-            guard item.playlistIndex == nil else { continue }
+            guard item.clip == nil, item.playlistIndex == nil else { continue }
             // A flat entry's ID can be its page URL until the probe resolves the site's video ID.
             let site = item.host.lowercased() + "/"
             if let id = item.collectionEntryID { videos.insert(site + id) }

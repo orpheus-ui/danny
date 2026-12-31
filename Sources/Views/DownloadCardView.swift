@@ -173,6 +173,13 @@ struct DownloadCardView: View {
     private var metaRow: some View {
         HStack(spacing: D.Spacing.cardMeta) {
             Text(item.host.replacingOccurrences(of: "www.", with: ""))
+            if let clip = item.clip {
+                separatorDot
+                Text(clip.label)
+                    .monospacedDigit()
+                    .layoutPriority(1)
+                    .accessibilityLabel("Clip from \(clip.startLabel) to \(clip.endLabel)")
+            }
             if let resolution = item.resolution {
                 separatorDot
                 Text(resolution)

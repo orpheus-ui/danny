@@ -66,7 +66,7 @@ The four headline features are **following channels**, **audio mode**,
 - [x] [#90](https://github.com/orpheus-ui/danny/issues/90) Follow collections and fetch new episodes when Danny opens.
 - [x] [#91](https://github.com/orpheus-ui/danny/issues/91) Save subtitles beside the video and preserve chapters.
 - [x] [#92](https://github.com/orpheus-ui/danny/issues/92) Skip SponsorBlock segments or mark them as chapters.
-- [ ] [#93](https://github.com/orpheus-ui/danny/issues/93) Fetch a section by start and end time without downloading the whole video.
+- [x] [#93](https://github.com/orpheus-ui/danny/issues/93) Fetch a section by start and end time without downloading the whole video.
 - [ ] [#94](https://github.com/orpheus-ui/danny/issues/94) Receive links through the Share menu and Services.
 - [ ] [#95](https://github.com/orpheus-ui/danny/issues/95) Add a Shortcuts action and a `danny://` URL scheme.
 

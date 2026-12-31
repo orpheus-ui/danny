@@ -6,6 +6,7 @@ extension DownloadManager {
     func videoExtras(for id: UUID, choice: QualityChoice, metadata: VideoMetadata) -> [String]? {
         guard case .video = choice else { return [] }
         guard let item = items.first(where: { $0.id == id }) else { return nil }
+        guard item.clip == nil else { return [] }
         let chapters = settings.embedVideoChapters ? ["--embed-chapters"] : []
         guard settings.askForSubtitles || item.subtitleSelection != nil else { return chapters }
         let tracks = SubtitleTrack.available(in: metadata)

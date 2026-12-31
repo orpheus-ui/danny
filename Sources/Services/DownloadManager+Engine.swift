@@ -53,12 +53,21 @@ extension DownloadManager {
         // metadata lookup from writing a sidecar before a language is chosen.
         let wantsCaptions = item?.subtitleSelection
             .map { !$0.isEmpty } ?? (settings.askForSubtitles && item?.run == nil)
-        let discovery = choice != .audio && wantsCaptions ? ["--simulate", "--write-subs", "--write-auto-subs"] : []
-        let options = presetArguments + discovery + (item?.playlistArguments ?? [])
+        let discovery = choice != .audio && wantsCaptions && item?.clip == nil
+            ? ["--simulate", "--write-subs", "--write-auto-subs"] : []
+        let selection = item?.clip?.selection(presetArguments) ?? presetArguments
+        let options = selection + discovery + (item?.playlistArguments ?? [])
         let arguments = await youTubeTokens.arguments(cookies + options, for: url)
-        let metadata = try await client.probe(url: url, binaries: binaries, extraArguments: arguments)
+        var metadata = try await client.probe(url: url, binaries: binaries, extraArguments: arguments)
         guard !Task.isCancelled, items.contains(where: { $0.id == itemID && $0.status == .resolving })
         else { return nil }
+        try item?.clip?.validate(metadata, hasFFmpeg: binaries.ffmpegDirectory != nil)
+        if item?.clip != nil {
+            if let previous = item?.videoID, previous != metadata.id {
+                throw YTDLPError(message: "This link now points to a different video. Add a new clip.")
+            }
+            metadata.restrictToClipFormats()
+        }
         if let listing = metadata.collection {
             try offerCollection(listing, for: itemID)
             return nil
@@ -71,7 +80,7 @@ extension DownloadManager {
             $0.title = metadata.title.isEmpty ? $0.title : metadata.title
             $0.videoID = metadata.id
             $0.resolution = metadata.resolutionLabel
-            $0.totalBytes = metadata.filesizeApprox
+            $0.totalBytes = $0.clip == nil ? metadata.filesizeApprox : nil
             $0.thumbnailURL = metadata.thumbnail.flatMap(URL.init(string:))
         }
         saveSoon()

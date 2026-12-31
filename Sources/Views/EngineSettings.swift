@@ -3,11 +3,33 @@ import SwiftUI
 struct EngineSettings: View {
     @Environment(AppSettings.self) private var settings
     @Environment(DownloadManager.self) private var manager
+    @Environment(AppUpdater.self) private var updater
+    @State private var confirmingInstall = false
     @State private var engineStatus = "Checking…"
 
     var body: some View {
         @Bindable var settings = settings
+        @Bindable var updater = updater
         return Form {
+            Section("Danny") {
+                LabeledContent("Version \(version)") {
+                    Button("Check for Updates…") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheck)
+                }
+                if let status = updater.status {
+                    SettingsNote(status).fixedSize(horizontal: false, vertical: true)
+                }
+                Toggle("Automatically check for updates", isOn: $updater.automaticallyChecks)
+                Toggle("Automatically download and install updates", isOn: installConsent)
+                    .disabled(!updater.automaticallyChecks)
+                SettingsNote("""
+                Danny checks GitHub for updates. Automatic updates install when you quit Danny. \
+                If you choose to restart for an update, Danny waits for your downloads to finish.
+                """)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .disabled(!updater.isRunning)
+
             Section {
                 LabeledContent("Download engine") {
                     HStack {
@@ -23,9 +45,34 @@ struct EngineSettings: View {
             }
         }
         .formStyle(.grouped)
+        .alert("Allow automatic updates?", isPresented: $confirmingInstall) {
+            Button("Allow Automatic Updates") {
+                if updater.automaticallyChecks { updater.automaticallyInstalls = true }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("""
+            Danny will download new versions from GitHub and install them when you quit, \
+            without asking again. Turning this off later affects future downloads. \
+            An update already prepared will still install when you quit.
+            """)
+        }
         .task(id: manager.engineCheck) {
             engineStatus = await manager.toolVersions()
         }
+    }
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
+    }
+
+    private var installConsent: Binding<Bool> {
+        Binding(
+            get: { updater.automaticallyInstalls },
+            set: { enabled in
+                if enabled { confirmingInstall = true } else { updater.automaticallyInstalls = false }
+            },
+        )
     }
 
     /// What the last check found. A clock time rather than "2 min ago", which would

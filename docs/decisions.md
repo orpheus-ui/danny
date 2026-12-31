@@ -81,7 +81,7 @@ tag sits on the released commit. Nobody pushes to either branch directly.
 Idle Danny costs 0% CPU; downloading costs low single digits. No always-on
 timers or animations, effects drawn by Metal shaders, updates throttled, work
 stopped when the window is hidden. Changes that add animation or background
-work measure it. Rules: [engineering.md](engineering.md) §Danny is light.
+work measure it. Rules: [engineering.md](engineering.md) `Danny is light.
 
 ## ADR-009 — Clean as you go
 
@@ -339,3 +339,17 @@ on a 0–255 scale. Its mean must be at most 1 across the card and at most 14 in
 each 16 × 16 pixel tile. That allows small rounding differences while catching
 a change as small as one countdown digit. Tests write candidates only on
 failure. [Engineering](engineering.md#card-snapshots) covers review and replacement.
+
+## ADR-021 — Sign app updates separately from Apple distribution
+
+**2026-12-31 · Accepted**
+
+Sparkle verifies a signed feed bound to Danny's bundle identifier and a signed
+ZIP before extraction. A fixed feed URL on the `appcast` branch also works for
+preview releases, which GitHub excludes from the latest stable release URL.
+The signing key stays in the release Keychain. The workflow creates a draft,
+then a local signing step binds the reviewed archive and its version to the feed.
+
+Both automatic checks and automatic installation require consent. Engine
+updates use their own schedule and trust policy. Developer ID signing and
+notarization remain separate requirements for the stable release (ADR-010).

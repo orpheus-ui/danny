@@ -200,11 +200,14 @@ extension DownloadManager {
         guard let videoID = item.outputID else { return }
         // The run's own folder too: the settings may have moved on since it started.
         let folders = (item.run.map { [$0.directory] } ?? []) + directories(for: item.sourceURL)
-        Task {
+        activity.track { [self] in
             await run?.value
             try? await Task.sleep(for: .seconds(1))
             // A paused clip starts from its selected time again. Its old FFmpeg output cannot resume.
-            let active = items.filter { $0.status.isActive && !($0.clip != nil && $0.status == .paused) }
+            let active = items.filter {
+                let stopped = $0.status == .paused || (activity.quitting && $0.status == .queued)
+                return $0.status.isActive && !($0.clip != nil && stopped)
+            }
             if let run = item.run, run.extractsAudio {
                 guard !active.contains(where: { $0.id == item.id }) else { return }
                 let shared = active.contains { $0.outputID == videoID }

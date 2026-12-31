@@ -12,6 +12,13 @@ nonisolated protocol DownloadEngine: Sendable {
     func downloadStream(
         url: URL, into directory: URL, binaries: YTDLPClient.Binaries, extraArguments: [String],
     ) -> AsyncThrowingStream<DownloadEvent, Error>
+
+    /// A stream can end on cancellation before the underlying process exits.
+    func downloadWorker(for url: URL, in directory: URL, extraArguments: [String]) -> Task<Void, Never>?
+}
+
+nonisolated extension DownloadEngine {
+    func downloadWorker(for _: URL, in _: URL, extraArguments _: [String]) -> Task<Void, Never>? { nil }
 }
 
 extension YTDLPClient: DownloadEngine {}

@@ -1,6 +1,6 @@
 # Roadmap
 
-**Next release: v1.0.0. Current milestone: M4 — Smarter downloads.**
+**The next preview is v0.2.0. M4 covers smarter downloads.**
 The [M1 plan](plans/2026-10-14-m1-match-the-design.md) still tracks final
 visual sign-off against the design.
 
@@ -76,7 +76,7 @@ The [release workflow](releasing.md) already supports conditional signing.
 Stable releases require Developer ID signing and notarization (ADR-010).
 
 - [ ] [#96](https://github.com/orpheus-ui/danny/issues/96) Configure and verify signing, notarization and stapling for stable builds.
-- [ ] [#97](https://github.com/orpheus-ui/danny/issues/97) Publish an EdDSA-signed Sparkle appcast and install app updates when idle or quitting safely.
+- [x] [#97](https://github.com/orpheus-ui/danny/issues/97) Publish an EdDSA-signed Sparkle appcast and install app updates when idle or quitting safely.
 - [ ] [#98](https://github.com/orpheus-ui/danny/issues/98) Publish and maintain the project Homebrew tap from released ZIPs.
 - [ ] [#99](https://github.com/orpheus-ui/danny/issues/99) Check the final artifacts, publish v1.0.0 and verify the distribution channels.
 

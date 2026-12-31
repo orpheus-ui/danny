@@ -39,7 +39,7 @@ Paste a link, watch it download, get a file. Native, light and private.
 - **At home on macOS.** SwiftUI and Liquid Glass, a menu-bar item, Quick Look, Dock
   progress, notifications and keyboard control.
 - **Private.** No accounts, no telemetry. You can turn off GitHub checks for a newer
-  yt-dlp. SponsorBlock lookups are off by default.
+  yt-dlp. App update checks and SponsorBlock lookups are off by default.
 - **Open source.** MIT licensed, built in the open.
 
 ## Features
@@ -130,8 +130,14 @@ Paste a link, watch it download, get a file. Native, light and private.
 1. Download the latest DMG from [**Releases**](https://github.com/orpheus-ui/danny/releases).
 2. Open it and drag **Danny** to Applications.
 
-yt-dlp, ffmpeg and QuickJS-ng come inside the app, and Danny keeps yt-dlp current on
-its own.
+**Danny → Check for Updates…** downloads and installs verified app updates
+in Danny. Automatic checks and installation are separate opt-ins under
+[Engine & Updates](docs/screenshots/after97-engine.png). Checks contact GitHub.
+Automatic updates install when you quit. If you choose to restart for an update,
+Danny waits for the queue to clear, including paused downloads.
+
+The v0.1.0 preview needs a one-time manual upgrade. Danny keeps its bundled
+yt-dlp engine current independently of app updates.
 
 > [!IMPORTANT]
 > 0.x builds aren't notarized yet, so macOS blocks the first launch. Open Danny once,
@@ -169,7 +175,8 @@ make run         # build and launch
 ```
 
 `make help` lists every command, and `make check` runs lint and tests. Once the project
-is generated, `open Danny.xcodeproj` works too.
+is generated, `open Danny.xcodeproj` works too. Run `make project` after
+cleaning to restore the checksum-verified Sparkle framework.
 
 <details>
 <summary><b>Where Danny finds yt-dlp and ffmpeg</b></summary>
@@ -188,7 +195,8 @@ is generated, `open Danny.xcodeproj` works too.
 <details>
 <summary><b>Licenses of bundled tools</b></summary>
 
-`yt-dlp` is public domain (Unlicense). QuickJS-ng (`qjs`) is MIT licensed. `ffmpeg` and
+[Sparkle](https://sparkle-project.org) is MIT licensed. Its license ships in
+`Danny.app/Contents/Resources/Sparkle-LICENSE.txt`. `yt-dlp` is public domain (Unlicense). QuickJS-ng (`qjs`) is MIT licensed. `ffmpeg` and
 `ffprobe` are an LGPL build made from source by `scripts/build-ffmpeg.sh`; their license
 texts ship in `Danny.app/Contents/Resources/bin/licenses`, and each GitHub Release carries
 the exact source archives. The title font, Space Grotesk, is bundled under the SIL Open
@@ -201,7 +209,7 @@ Font License; its license text ships in `Danny.app/Contents/Resources/Fonts`.
 | Release | Headline |
 |---|---|
 | **0.x preview** | Everything above |
-| **1.0** | Follow a channel · audio mode · SponsorBlock and subtitles · send to Danny from anywhere · signed and auto-updating |
+| **1.0** | Send to Danny from other apps · Apple signing and notarization |
 | **1.1** | Torrents you can watch while they download |
 | **2.0** | Plugins: any site, any file type, written in any language |
 

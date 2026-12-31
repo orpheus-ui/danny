@@ -18,6 +18,7 @@ Sources/
     ExistingFiles       finds an earlier download of the same video in the folder
     SystemProxy         the macOS proxy as `--proxy`, read when a yt-dlp run starts
     NetworkPath         whether the path is metered (NWPathMonitor, observed), for Wi-Fi only
+    AppUpdater          Sparkle checks and verified app installation, independent of the download engine
     YTDLPUpdater        at launch, installs the latest verified yt-dlp in Application Support
     PersistenceStore    history.json in ~/Library/Application Support/Danny
     AppSettings         UserDefaults-backed settings
@@ -143,6 +144,19 @@ YouTube links go signed out first (`SignInSite.signsInOnlyWhenAsked`): YouTube s
 some signed-in accounts only SABR streams, which yt-dlp can't read, so those
 accounts would get 360p. The session's cookies are used when the probe says the
 link needs a sign-in (age-restricted, members-only, private).
+
+### Application updates
+
+Sparkle stores both opt-ins and verifies the feed signature, app identity and
+download signature before extraction. Danny also checks the release URL against
+the project and rejects items with failed signature validation. The manual
+command uses the standard in-app installer. Automatic downloads can install on
+quit. An interactive relaunch waits for active cards, download processes and
+background checks. Observation wakes the installer when that state changes.
+The manager flushes history and blocks new work during handoff. A cancelled
+handoff releases the queue. Quitting stops active transfers, waits for the
+processes and cookie cleanup, then saves the queue again. Local builds with
+build number 1 leave the production updater disabled. See [Releasing](releasing.md#in-app-updates).
 
 ## Where it's heading
 

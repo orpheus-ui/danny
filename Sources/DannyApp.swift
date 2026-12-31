@@ -4,7 +4,8 @@ import SwiftUI
 
 @main
 struct DannyApp: App {
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(DannyLifecycle.self) private var lifecycle
+    private var model: AppModel { lifecycle.model }
 
     var body: some Scene {
         WindowGroup("Danny") {
@@ -46,6 +47,7 @@ struct DannyApp: App {
 
         Settings {
             SettingsView()
+                .environment(model.updater)
                 .environment(model.settings)
                 .environment(model.manager)
                 .environment(model.sessions)
@@ -54,11 +56,55 @@ struct DannyApp: App {
     }
 }
 
+/// Quitting can commit a previously staged Sparkle update. Give the user a
+/// chance to stay in Danny when the queue cannot be saved.
+@MainActor
+final class DannyLifecycle: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let manager = model.manager
+        if manager.activity.quitting { return .terminateLater }
+        let installing = manager.activity.installingUpdate
+        let saved = manager.flushHistoryBeforeQuit()
+        guard saved || confirmQuitWithoutSaving() else {
+            if installing { model.updater.resetHandoff() }
+            return .terminateCancel
+        }
+
+        if manager.beginQuit() {
+            Task {
+                await manager.waitForQuitDrain()
+                sender.reply(toApplicationShouldTerminate: finishQuit(saved: saved, installing: installing))
+            }
+            return .terminateLater
+        }
+        return finishQuit(saved: saved, installing: installing) ? .terminateNow : .terminateCancel
+    }
+
+    private func finishQuit(saved: Bool, installing: Bool) -> Bool {
+        if model.manager.flushHistoryBeforeQuit() || !saved || confirmQuitWithoutSaving() { return true }
+        if installing { model.updater.resetHandoff() }
+        model.manager.cancelQuit()
+        return false
+    }
+
+    private func confirmQuitWithoutSaving() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Danny couldn’t save your queue."
+        alert.informativeText = "Check available disk space. Quitting now may lose recent changes to your queue."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit Without Saving")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
     let settings: AppSettings
     let manager: DownloadManager
+    let updater: AppUpdater
     let watcher: ClipboardWatcher
     let sessions = SiteSessions()
     let system: SystemStatus
@@ -79,6 +125,7 @@ final class AppModel {
         let settings = AppSettings()
         self.settings = settings
         manager = DownloadManager(settings: settings)
+        updater = AppUpdater(manager: manager)
         watcher = ClipboardWatcher(settings: settings, manager: manager)
         manager.sessions = sessions
         let environment = ProcessInfo.processInfo.environment
@@ -86,6 +133,7 @@ final class AppModel {
            environment["XCTestSessionIdentifier"] == nil
         {
             manager.checkFollowingOnLaunch()
+            updater.start()
         }
         system = SystemStatus(manager: manager, menuBar: menuBar)
         Task { [manager] in await manager.checkEngine() }
@@ -125,6 +173,11 @@ struct DannyCommands: Commands {
     @FocusedValue(\.showFollowing) private var showFollowing
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { model.updater.checkForUpdates() }
+                .disabled(!model.updater.canCheck)
+        }
+
         CommandGroup(replacing: .newItem) {}
         SidebarCommands()
 

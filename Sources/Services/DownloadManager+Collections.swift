@@ -37,8 +37,7 @@ extension DownloadManager {
         guard !hasActiveDownload(matching: Self.downloadKey(for: item)) else { return false }
         item.qualityOverride = qualityOverride
         item.title = normalized.host ?? normalized.absoluteString
-        enqueue([item])
-        return true
+        return enqueue([item])
     }
 
     /// The listing stays in memory. Relaunch probes the original URL again.

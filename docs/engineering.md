@@ -7,6 +7,8 @@ Branches and PRs: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 - **Xcode 26+**, Swift 6 language mode, macOS 26 SDK.
 - **XcodeGen** — `project.yml` is the source of truth; `Danny.xcodeproj` is generated and not committed.
+- `make project` restores Sparkle from a pinned, SHA-256-verified archive before
+  generating the project. Run it again after cleaning `build/`.
 - **SwiftFormat** formats, **SwiftLint** catches the rest. Both run in CI.
 - **SwiftFormat is pinned to 0.64.0**, in the Makefile (`SWIFTFORMAT_VERSION`, checked by `make lint`) and in CI (the GitHub release zip, checksum-verified). Newer releases reformat this code, so they fail the lint. Homebrew installs the latest, so use the pinned release: `brew switch swiftformat 0.64.0` if Homebrew still has it, or the release zip from the [SwiftFormat releases](https://github.com/nicklockwood/SwiftFormat/releases/tag/0.64.0) on your `PATH`. Move the pin in both places, in one PR, after checking `make format` on the new version.
 - Tools install with `make bootstrap` (Homebrew, `Brewfile`).
@@ -92,6 +94,11 @@ big-bang rewrites.
 - `scripts/check-clips.py Resources/bin` tests byte ranges on synthetic media
   over loopback HTTP. It checks duration and transfer size for combined and
   separate streams, embedded chapters, rejected seeks, invalid ranges and cancellation.
+- `python3 scripts/check-update.py` checks valid and modified update feeds and
+  archives without network access or a signing key.
+- With a desktop session, `python3 scripts/check-upgrade/smoke.py` exercises
+  manual and automatic Sparkle upgrades and three rejection cases against
+  [disposable app bundles](../scripts/check-upgrade/README.md).
 
 ### Card snapshots
 

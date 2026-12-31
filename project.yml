@@ -20,8 +20,14 @@ targets:
   Danny:
     type: application
     platform: macOS
+    dependencies:
+      - framework: build/Sparkle/Sparkle.xcframework
+        embed: true
+        codeSign: true
     sources:
       - path: Sources
+      - path: build/Sparkle/Sparkle-LICENSE.txt
+        buildPhase: resources
       - path: Resources/Assets.xcassets
       - path: Resources/bin
         type: folder
@@ -47,10 +53,21 @@ targets:
         NSSupportsAutomaticGraphicsSwitching: true
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SUFeedURL: "https://raw.githubusercontent.com/orpheus-ui/danny/appcast/appcast.xml"
+        SUPublicEDKey: "2TGsT/QwEQsHLDUsRcQqmx3chYXg8eYqnchdbYKqBEg="
+        SUEnableAutomaticChecks: false
+        SUAutomaticallyUpdate: false
+        SUVerifyUpdateBeforeExtraction: true
+        SUAllowsKeyRotationBeforeExtraction: false
+        SURequireSignedFeed: true
+        SURequireFeedBundleIdentifier: true
+        SUEnableSystemProfiling: false
+        SUSendProfileInfo: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.danny.desktop
         PRODUCT_NAME: Danny
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         # `make version V=x.y.z` sets this; releases set the build number from git.
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"

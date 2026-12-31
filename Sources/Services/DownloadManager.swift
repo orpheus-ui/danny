@@ -31,6 +31,7 @@ final class DownloadManager {
     private(set) var visibleItems: [DownloadItem] = []
     var pendingManualAdd = false
     var pendingFollowing = false
+    let activity = DownloadActivity()
     let followingState = FollowingState()
     private(set) var following: [FollowedCollection] = []
     /// Shared by overlapping follows until the last one is removed.
@@ -58,11 +59,11 @@ final class DownloadManager {
     /// Whether the path is metered, for "Download only on Wi-Fi".
     let network: any NetworkPath
     private var fallbackAttempted: Set<UUID> = []
-    private var saveDebounce: Task<Void, Never>?
+    var saveDebounce: Task<Void, Never>?
     /// `-sample-queue` (one card per state) or `-showcase-queue` (README shots), debug builds: in memory only.
-    private var isSampleQueue = false
+    private(set) var isSampleQueue = false
     /// Nil for in-memory queues.
-    private let historyURL: URL?
+    let historyURL: URL?
     /// Replace's way to drop the old file; tests delete their own file instead.
     var moveToTrash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
 
@@ -105,7 +106,7 @@ final class DownloadManager {
     }
 
     func retry(id: UUID) {
-        guard let index = items.firstIndex(where: { $0.id == id }),
+        guard !activity.installingUpdate, let index = items.firstIndex(where: { $0.id == id }),
               !hasActiveDownload(matching: Self.downloadKey(for: items[index]))
         else { return }
         items[index].status = .queued
@@ -122,6 +123,7 @@ final class DownloadManager {
 
     /// Removes the card; an unfinished one takes its partial files with it.
     func remove(id: UUID) {
+        guard !activity.installingUpdate else { return }
         collections[id] = nil
         let item = items.first { $0.id == id }
         let run = stopRun(id)
@@ -131,6 +133,7 @@ final class DownloadManager {
     }
 
     func clearFinished() {
+        guard !activity.installingUpdate else { return }
         let failed = items.filter { $0.status == .failed }
         items.removeAll { !$0.status.isActive }
         saveSoon()
@@ -140,7 +143,7 @@ final class DownloadManager {
     }
 
     func pump() {
-        guard !isSampleQueue, !waitsForWiFi else { return }
+        guard !activity.installingUpdate, !isSampleQueue, !waitsForWiFi else { return }
         // Running downloads only: queued cards and cards waiting for a pick don't
         // hold a slot.
         while runningTasks.count < max(1, settings.maxConcurrentDownloads),
@@ -155,15 +158,17 @@ final class DownloadManager {
         items[index].status = .resolving
         items[index].errorMessage = nil
         if items[index].existingFilePolicy != .replace { items[index].existingFile = nil }
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await run(itemID: item.id)
+        runningTasks[item.id] = activity.track { [weak self] in
+            await self?.run(itemID: item.id)
         }
-        runningTasks[item.id] = task
     }
 
     private func run(itemID: UUID) async {
-        defer { runEnded(itemID) }
+        defer {
+            // A stopped run's entry is gone already, and a resumed run may hold it now.
+            if !Task.isCancelled { runningTasks[itemID] = nil }
+            pump()
+        }
 
         guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
         let url = items[index].sourceURL
@@ -178,7 +183,7 @@ final class DownloadManager {
         let cookieFile = await sessions?.cookieFile(for: url)
         defer {
             if let cookieFile {
-                Task { [sessions] in
+                activity.track { [sessions] in
                     if let sessions { await sessions.finish(cookieFile, for: url) } else { cookieFile.remove() }
                 }
             }
@@ -203,12 +208,6 @@ final class DownloadManager {
             let detail = clip?.failureMessage(error.localizedDescription) ?? error.localizedDescription
             fail(itemID: itemID, message: Self.hinted(detail, updates: settings.keepsEngineCurrent))
         }
-    }
-
-    private func runEnded(_ itemID: UUID) {
-        // A stopped run's entry is gone already, and a resumed run may hold it now.
-        if !Task.isCancelled { runningTasks[itemID] = nil }
-        pump()
     }
 
     /// Downloads, retrying once with other YouTube clients when the first try is refused,
@@ -254,37 +253,40 @@ final class DownloadManager {
             }
         }
         let selection = (items[index].clip?.arguments ?? []) + items[index].playlistDownloadArguments
-        for try await event in client.downloadStream(
-            url: url, into: items[index].run?.directory ?? downloadDirectory(for: url), binaries: binaries,
-            extraArguments: arguments + selection + sponsor + YTDLPClient.limitRateArguments(settings.speedLimit),
-        ) {
-            try Task.checkCancellation()
-            guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }
-            switch event {
-            case let .progress(downloaded, total, speed, file):
-                latest = LiveProgress.Line(
-                    fraction: progress.update(file: file, downloaded: downloaded, total: total),
-                    totalBytes: progress.totalBytes ?? latest.totalBytes, speed: speed,
-                )
-                if throttle.admit(latest, at: .now) {
-                    let resized = live.line.totalBytes != latest.totalBytes
+        let directory = items[index].run?.directory ?? downloadDirectory(for: url)
+        let options = arguments + selection + sponsor + YTDLPClient.limitRateArguments(settings.speedLimit)
+        let events = client.downloadStream(url: url, into: directory, binaries: binaries, extraArguments: options)
+        let worker = client.downloadWorker(for: url, in: directory, extraArguments: options)
+        return try await activity.reading(worker) {
+            for try await event in events {
+                try Task.checkCancellation()
+                guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }
+                switch event {
+                case let .progress(downloaded, total, speed, file):
+                    latest = LiveProgress.Line(
+                        fraction: progress.update(file: file, downloaded: downloaded, total: total),
+                        totalBytes: progress.totalBytes ?? latest.totalBytes, speed: speed,
+                    )
+                    if throttle.admit(latest, at: .now) {
+                        let resized = live.line.totalBytes != latest.totalBytes
+                        live.line = latest
+                        // Sorted by size, the list follows the sizes as they become known.
+                        if resized, sortOrder == .size { regroup() }
+                    }
+                case let .merging(active):
+                    latest.speed = nil
                     live.line = latest
-                    // Sorted by size, the list follows the sizes as they become known.
-                    if resized, sortOrder == .size { regroup() }
+                    items[index].status = active ? .processing : .downloading
+                case let .outputFile(path):
+                    finalPath = path
+                case let .alreadyDownloaded(path):
+                    items[index].existingFile = ExistingFile(path: path)
                 }
-            case let .merging(active):
-                latest.speed = nil
-                live.line = latest
-                items[index].status = active ? .processing : .downloading
-            case let .outputFile(path):
-                finalPath = path
-            case let .alreadyDownloaded(path):
-                items[index].existingFile = ExistingFile(path: path)
             }
+            // A stopped run's stream just ends; it mustn't mark the card finished.
+            try Task.checkCancellation()
+            return finalPath
         }
-        // A stopped run's stream just ends; it mustn't mark the card finished.
-        try Task.checkCancellation()
-        return finalPath
     }
 
     /// Changes one item in place; how the manager's extensions in other files write.
@@ -302,16 +304,6 @@ final class DownloadManager {
         lastFailureMessage = message
         saveSoon()
     }
-
-    func saveSoon() {
-        guard !isSampleQueue, let historyURL else { return }
-        saveDebounce?.cancel()
-        saveDebounce = Task { [items, following, automaticEpisodes] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            PersistenceStore.save(items, following: following, automatic: automaticEpisodes, to: historyURL)
-        }
-    }
 }
 
 // MARK: - Run bookkeeping
@@ -325,6 +317,7 @@ extension DownloadManager {
         _ additions: [DownloadItem], replacing id: UUID? = nil, following updated: [FollowedCollection]? = nil,
         automatic: Set<String>? = nil,
     ) -> Bool {
+        guard !activity.installingUpdate else { return false }
         var queue = items
         if let id { queue.removeAll { $0.id == id } }
         queue.insert(contentsOf: additions.reversed(), at: 0)
@@ -385,12 +378,17 @@ extension DownloadManager {
     /// Settings' Check Now asks (`manual`). A new copy is used from the next download
     /// on; running ones keep theirs.
     func checkEngine(with updater: YTDLPUpdater = YTDLPUpdater(), manual: Bool = false) async {
-        guard manual || settings.keepsEngineCurrent, !isSampleQueue, !isCheckingEngine else { return }
+        guard !activity.installingUpdate, manual || settings.keepsEngineCurrent, !isSampleQueue, !isCheckingEngine
+        else { return }
         isCheckingEngine = true
         defer { isCheckingEngine = false }
-        let installed = await client.version(binaries: binaries)
-        let outcome = await updater.update(from: installed)
-        if case .updated = outcome { refreshBinaries() }
-        engineCheck = YTDLPUpdater.Check(outcome: outcome, date: .now)
+        await activity.runEngineCheck { [self] in
+            guard !Task.isCancelled else { return }
+            let installed = await client.version(binaries: binaries)
+            guard !Task.isCancelled else { return }
+            let outcome = await updater.update(from: installed)
+            if case .updated = outcome { refreshBinaries() }
+            if !Task.isCancelled { engineCheck = YTDLPUpdater.Check(outcome: outcome, date: .now) }
+        }
     }
 }

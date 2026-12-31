@@ -2,10 +2,28 @@
 
 What changed in each Danny release. Generated from pull request titles by
 [git-cliff](https://git-cliff.org) — see cliff.toml.
+## 0.2.0 — 2026-12-31
+
+### New
+
+- Check for and install signed app updates in Danny (#153)
+- Download a selected time range from a video (#152)
+- Skip YouTube sponsors or mark them as chapters (#151)
+- Follow playlists and channels for new videos on launch (#150)
+- Choose videos from playlists and channels (#149)
+- Choose subtitle languages and preserve video chapters (#148)
+- Save quality presets and paste a link as audio (#147)
+- Choose audio format and bitrate with cover art and chapters (#146)
+- Show Merging while yt-dlp combines streams (#144)
+
+### Faster and lighter
+
+- Smooth download progress and stop hidden card updates (#145)
 ## 0.1.0 — 2026-10-25
 
 ### New
 
+- A new app icon on the macOS grid, built from the character layer (#78)
 - Match the card to Figma and design its missing states (#69)
 - Add a Clear Cache button for the web cache (#66)
 - Verify yt-dlp updates against its release signature (#57)
@@ -39,6 +57,9 @@ What changed in each Danny release. Generated from pull request titles by
 
 ### Fixed
 
+- Replace only a file the history ties to the same site (#77)
+- Start a resumed download only after the stopped yt-dlp has exited (#76)
+- Extract audio from combined streams when a page has no separate audio (#75)
 - Read each yt-dlp's output on its own, and time out --version (#70)
 - Retry downloads that asked for a sign-in once the sign-in window closes signed in (#67)
 - Stop the progress light of a card that left the list (#61)

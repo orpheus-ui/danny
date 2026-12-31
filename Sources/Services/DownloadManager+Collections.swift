@@ -80,9 +80,11 @@ extension DownloadManager {
         var videos = Set<String>()
         for item in items where item.status.isActive || (skipFinished && item.status == .finished) {
             active.insert(Self.downloadKey(for: item))
-            if item.playlistIndex == nil, let id = item.collectionEntryID ?? item.videoID {
-                videos.insert(item.host.lowercased() + "/" + id)
-            }
+            guard item.playlistIndex == nil else { continue }
+            // A flat entry's ID can be its page URL until the probe resolves the site's video ID.
+            let site = item.host.lowercased() + "/"
+            if let id = item.collectionEntryID { videos.insert(site + id) }
+            if let id = item.videoID { videos.insert(site + id) }
         }
         return entries.compactMap { entry in
             let indexedID = entry.playlistIndex == nil ? nil : entry.id

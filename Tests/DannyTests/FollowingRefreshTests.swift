@@ -71,7 +71,7 @@ struct FollowingRefreshTests {
         let history = folder.appendingPathComponent("history.json")
         let subscriptions = try links.map { link in
             let url = try #require(URL(string: link))
-            return FollowedCollection(id: UUID(), url: url, title: "Saved", seen: ["one"])
+            return FollowedCollection(id: UUID(), url: url, title: "Saved", seen: [(url.host ?? "") + "/one"])
         }
         try #require(PersistenceStore.save([], following: subscriptions, to: history))
         let settings = AppSettings(defaults: scratch.defaults())
@@ -116,7 +116,7 @@ struct FollowingRefreshTests {
         let warning = try #require(manager.followingState.failures[id])
         #expect(!warning.contains("example.com"))
         #expect(manager.following.first?.title == "Saved")
-        #expect(manager.following.first?.seen == ["one"])
+        #expect(manager.following.first?.seen == ["example.com/one"])
         #expect(manager.items.isEmpty)
         manager.checkFollowing()
         try await settle { !manager.followingState.isChecking }

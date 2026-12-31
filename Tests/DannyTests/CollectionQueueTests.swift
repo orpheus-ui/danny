@@ -208,6 +208,23 @@ struct CollectionQueueTests {
         #expect(manager.items.first?.filePath == nil)
     }
 
+    @Test(arguments: [ItemStatus.paused, .finished])
+    func `a follow recognizes both a fallback page ID and its resolved video ID`(status: ItemStatus) throws {
+        let manager = manager(Engine(entries: []))
+        let page = try url("episode")
+        var card = DownloadItem(url: page)
+        card.collectionEntryID = page.absoluteString
+        card.videoID = "clip-42"
+        card.status = status
+        manager.enqueue([card])
+
+        let resolved = try CollectionEntry(id: "clip-42", title: "Clip", url: url("episode?ref=other"))
+        let original = try CollectionEntry(id: page.absoluteString, title: "Clip", url: url("episode?ref=source"))
+        #expect(manager.collectionItems([resolved, original], preset: nil, skipFinished: true).isEmpty)
+        let manual = manager.collectionItems([resolved], preset: nil)
+        #expect(manual.count == (status == .finished ? 1 : 0))
+    }
+
     @Test func `duplicate checks ignore host case but preserve case-sensitive paths`() throws {
         let manager = manager(Engine(entries: []))
         manager.settings.downloadsOnlyOnWiFi = true

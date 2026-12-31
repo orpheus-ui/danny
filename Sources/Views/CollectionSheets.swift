@@ -23,7 +23,7 @@ struct CollectionSheets: ViewModifier {
             .sheet(item: $prompt) { collection in
                 CollectionPicker(
                     listing: collection.listing,
-                    alreadyFollowing: manager.isFollowing(id: collection.id),
+                    alreadyFollowing: collection.listing.allowsFollowing && manager.isFollowing(id: collection.id),
                     canFollowSource: collection.source.user == nil && collection.source.password == nil,
                 ) { entries in
                     manager.chooseVideos(id: collection.id, entries: entries)

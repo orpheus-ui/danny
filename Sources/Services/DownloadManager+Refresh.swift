@@ -78,8 +78,8 @@ extension DownloadManager {
 
         // Engine diagnostics can contain private URLs or cookie paths.
         let message: String? = switch result {
-        case let .success(listing?) where listing.entries.contains(where: { $0.url != nil }):
-            acceptRefresh(id: id, listing: listing) ? nil : "Couldn’t save changes. Try again."
+        case let .success(listing?) where listing.allowsFollowing:
+            await acceptRefresh(id: id, listing: listing) ? nil : "Couldn’t save changes. Try again."
         case .success:
             "No videos available. Check the link or sign in to the site."
         case let .failure(error) where DownloadItem.asksForSignIn(error.localizedDescription):
@@ -87,7 +87,7 @@ extension DownloadManager {
         case .failure:
             "Couldn’t check for new videos. Try again."
         }
-        followingState.failures[id] = message
+        if !Task.isCancelled, following.contains(where: { $0.id == id }) { followingState.failures[id] = message }
     }
 
     private func probeFollowing(_ url: URL, signedIn: [String]) async throws -> CollectionListing? {

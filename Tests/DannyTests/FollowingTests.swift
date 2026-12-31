@@ -30,6 +30,14 @@ struct FollowingTests {
         })
     }
 
+    private func keys(_ ids: [String]) -> Set<String> {
+        var result = Set<String>()
+        for entry in listing(ids).entries {
+            EpisodeIdentity(entry)?.insert(into: &result)
+        }
+        return result
+    }
+
     private func offer(
         _ listing: CollectionListing, to manager: DownloadManager,
         source: String = "https://example.com/list",
@@ -43,7 +51,8 @@ struct FollowingTests {
         return id
     }
 
-    @Test func `new videos only survives repeated launches, missing entries and temporary unavailability`() throws {
+    @Test func `new videos only survives repeated launches, missing entries and temporary unavailability`(
+    ) async throws {
         let file = try history()
         let first = manager(file)
         var original = listing(["one", "two"])
@@ -53,17 +62,17 @@ struct FollowingTests {
         #expect(first.items.isEmpty)
         let second = manager(file)
         let feed = try #require(second.following.first)
-        #expect(feed.seen == ["one", "two"])
-        #expect(!second.acceptRefresh(id: feed.id, listing: listing([])))
-        try #require(second.acceptRefresh(id: feed.id, listing: listing(["two", "three"])))
+        #expect(feed.seen == keys(["one", "two"]))
+        #expect(await !(second.acceptRefresh(id: feed.id, listing: listing([]))))
+        try #require(await second.acceptRefresh(id: feed.id, listing: listing(["two", "three"])))
         let third = manager(file)
         #expect(third.items.map(\.collectionEntryID) == ["three"])
         #expect(third.items.first?.qualityOverride == nil)
-        third.acceptRefresh(id: feed.id, listing: listing(["one", "two", "three", "three"]))
+        await third.acceptRefresh(id: feed.id, listing: listing(["one", "two", "three", "three"]))
         #expect(third.items.count == 1)
-        #expect(third.following.first?.seen == ["one", "two", "three"])
+        #expect(third.following.first?.seen == keys(["one", "two", "three"]))
         try third.remove(id: #require(third.items.first?.id))
-        third.acceptRefresh(id: feed.id, listing: original)
+        await third.acceptRefresh(id: feed.id, listing: original)
         #expect(third.items.isEmpty)
     }
 
@@ -78,16 +87,16 @@ struct FollowingTests {
         #expect(queue.items.map(\.collectionEntryID) == ["two"])
         #expect(queue.items.first?.qualityOverride?.quality == .audioOnly)
         let feed = try #require(queue.following.first)
-        #expect(feed.seen == ["one", "two", "three"])
+        #expect(feed.seen == keys(["one", "two", "three"]))
         queue.saveSoon()
-        try #require(queue.acceptRefresh(id: feed.id, listing: listing(["four"])))
+        try #require(await queue.acceptRefresh(id: feed.id, listing: listing(["four"])))
         #expect(queue.items.first?.qualityOverride == nil)
         let saved = PersistenceStore.history(from: file)
         #expect(saved.items.map(\.id) == queue.items.map(\.id))
-        #expect(saved.following.first?.seen == ["one", "two", "three", "four"])
+        #expect(saved.following.first?.seen == keys(["one", "two", "three", "four"]))
         queue.saveSoon()
         try #require(queue.unfollow(id: feed.id))
-        #expect(!queue.acceptRefresh(id: feed.id, listing: listing(["five"])))
+        #expect(await !(queue.acceptRefresh(id: feed.id, listing: listing(["five"]))))
         try await Task.sleep(for: .milliseconds(500))
         let next = manager(file)
         #expect(next.following.isEmpty)
@@ -127,7 +136,7 @@ struct FollowingTests {
         #expect(repeated.isEmpty)
     }
 
-    @Test func `legacy history survives the first follow and overlapping collections queue a video once`() throws {
+    @Test func `legacy cards survive a first follow and overlapping feeds queue a video once`() async throws {
         let file = try history()
         let item = try DownloadItem(url: #require(URL(string: "https://example.com/old")))
         try #require(PersistenceStore.save([item], to: file))
@@ -138,16 +147,16 @@ struct FollowingTests {
         let other = try offer(listing(["two"]), to: queue, source: "https://example.com/another")
         try #require(queue.follow(id: other, including: []))
         for feed in queue.following {
-            try #require(queue.acceptRefresh(id: feed.id, listing: listing(["shared"])))
+            try #require(await queue.acceptRefresh(id: feed.id, listing: listing(["shared"])))
         }
         #expect(queue.items.map(\.collectionEntryID) == ["shared", nil])
         let next = manager(file)
         #expect(next.items.count == 2)
-        #expect(next.following.allSatisfy { $0.seen.contains("shared") })
+        #expect(next.following.allSatisfy { $0.seen.contains("example.com/shared") })
     }
 
     @Test(arguments: [true, false])
-    func `an optional site ID can appear or disappear without queueing old videos`(firstHasID: Bool) throws {
+    func `an optional site ID can appear or disappear without queueing old videos`(firstHasID: Bool) async throws {
         let queue = try manager(history())
         let page = try #require(URL(string: "https://example.com/episode"))
         func snapshot(hasID: Bool) -> CollectionListing {
@@ -157,11 +166,11 @@ struct FollowingTests {
         let parent = try offer(snapshot(hasID: firstHasID), to: queue)
         try #require(queue.follow(id: parent, including: []))
         let feed = try #require(queue.following.first)
-        queue.acceptRefresh(id: feed.id, listing: snapshot(hasID: !firstHasID))
+        await queue.acceptRefresh(id: feed.id, listing: snapshot(hasID: !firstHasID))
         #expect(queue.items.isEmpty)
     }
 
-    @Test func `the same episode reached via different playlists still has one card per site`() throws {
+    @Test func `the same episode reached via different playlists still has one card per site`() async throws {
         let queue = try manager(history())
         let parent = try offer(listing(["one"]), to: queue)
         try #require(queue.follow(id: parent, including: []))
@@ -170,7 +179,7 @@ struct FollowingTests {
         queue.enqueue(queue.collectionItems(manual.entries, preset: nil))
         let page = try #require(URL(string: "https://example.com/shared?ref=playlist"))
         let same = CollectionEntry(id: "shared", title: "Clip", url: page)
-        queue.acceptRefresh(id: feed.id, listing: .init(title: "Workshop", entries: [same]))
+        await queue.acceptRefresh(id: feed.id, listing: .init(title: "Workshop", entries: [same]))
         #expect(queue.items.count == 1)
         let other = CollectionEntry(id: "shared", title: "Other", url: URL(string: "https://example.org/shared"))
         #expect(queue.collectionItems([other], preset: nil).count == 1)
@@ -190,7 +199,7 @@ struct FollowingTests {
         #expect(queue.following.count == 1)
     }
 
-    @Test func `a failed write leaves the previous baseline intact and retries the episode`() throws {
+    @Test func `a failed write leaves the previous baseline intact and retries the episode`() async throws {
         let file = try history()
         let queue = manager(file)
         let parent = try offer(listing(["one"]), to: queue)
@@ -200,13 +209,71 @@ struct FollowingTests {
         let backup = file.appendingPathExtension("backup")
         try FileManager.default.moveItem(at: file, to: backup)
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
-        #expect(!queue.acceptRefresh(id: feed.id, listing: listing(["two"])))
+        #expect(await !(queue.acceptRefresh(id: feed.id, listing: listing(["two"]))))
         #expect(!queue.unfollow(id: feed.id))
         #expect(queue.items.isEmpty)
-        #expect(queue.following.first?.seen == ["one"])
+        #expect(queue.following.first?.seen == keys(["one"]))
         try FileManager.default.removeItem(at: file)
         try FileManager.default.moveItem(at: backup, to: file)
-        #expect(queue.acceptRefresh(id: feed.id, listing: listing(["two"])))
+        #expect(await queue.acceptRefresh(id: feed.id, listing: listing(["two"])))
         #expect(manager(file).items.map(\.collectionEntryID) == ["two"])
+    }
+
+    @Test func `a follow pins the resolved tab and cannot switch to a different tab`() async throws {
+        let queue = try manager(history())
+        let root = "https://www.youtube.com/@workshop"
+        var series = listing(["one"])
+        series.resolvedURL = URL(string: root + "/videos")
+        let parent = try offer(series, to: queue, source: root)
+        try #require(queue.follow(id: parent, including: []))
+        let feed = try #require(queue.following.first)
+        #expect(feed.url == series.resolvedURL)
+        var different = listing(["two"])
+        different.resolvedURL = URL(string: root + "/shorts")
+        #expect(await !(queue.acceptRefresh(id: feed.id, listing: different)))
+        #expect(queue.items.isEmpty)
+    }
+
+    @Test func `a late collection cannot requeue a failed or cleared automatic episode`() async throws {
+        let file = try history()
+        let queue = manager(file)
+        for site in ["first", "second", "third"] {
+            let parent = try offer(listing(["one"]), to: queue, source: "https://example.com/\(site)")
+            try #require(queue.follow(id: parent, including: []))
+        }
+        let feeds = queue.following
+        let shared = listing(["two"])
+        try #require(await queue.acceptRefresh(id: feeds[0].id, listing: shared))
+        let id = try #require(queue.items.first?.id)
+        queue.cancel(id: id)
+        try #require(await queue.acceptRefresh(id: feeds[1].id, listing: shared))
+        #expect(queue.items.count == 1)
+        queue.clearFinished()
+        try #require(queue.unfollow(id: feeds[0].id))
+        let reopened = manager(file)
+        try #require(await reopened.acceptRefresh(id: feeds[2].id, listing: shared))
+        #expect(reopened.items.isEmpty)
+        let page = try #require(shared.entries.first?.url)
+        #expect(reopened.add(url: page))
+    }
+
+    @Test func `a rolling listing can reuse a site ID on another host`() async throws {
+        let queue = try manager(history())
+        let parent = try offer(listing(["one"]), to: queue)
+        try #require(queue.follow(id: parent, including: []))
+        let id = try #require(queue.following.first?.id)
+        let entry = CollectionEntry(id: "one", title: "Other", url: URL(string: "https://example.org/one"))
+        await queue.acceptRefresh(id: id, listing: .init(title: "Workshop", entries: [entry]))
+        #expect(queue.items.first?.host == "example.org")
+    }
+
+    @Test func `a follow ignores host case and retains path case`() throws {
+        let queue = try manager(history())
+        let parent = try offer(listing(["one"]), to: queue, source: "https://EXAMPLE.com/list")
+        try #require(queue.follow(id: parent, including: []))
+        let duplicate = try offer(listing(["one"]), to: queue)
+        #expect(queue.isFollowing(id: duplicate))
+        let other = try offer(listing(["one"]), to: queue, source: "https://example.com/List")
+        #expect(!queue.isFollowing(id: other))
     }
 }

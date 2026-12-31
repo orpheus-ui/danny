@@ -3,6 +3,7 @@ import Foundation
 struct QueueHistory: Codable {
     var items: [DownloadItem] = []
     var following: [FollowedCollection] = []
+    var automatic: Set<String> = []
 }
 
 enum PersistenceStore {
@@ -33,7 +34,8 @@ enum PersistenceStore {
     /// Keep writing the original format for queues without follows.
     @discardableResult
     static func save(
-        _ items: [DownloadItem], following: [FollowedCollection] = [], to url: URL = historyURL(),
+        _ items: [DownloadItem], following: [FollowedCollection] = [], automatic: Set<String> = [],
+        to url: URL = historyURL(),
     ) -> Bool {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -41,7 +43,7 @@ enum PersistenceStore {
         do {
             let data = try following.isEmpty
                 ? encoder.encode(items)
-                : encoder.encode(QueueHistory(items: items, following: following))
+                : encoder.encode(QueueHistory(items: items, following: following, automatic: automatic))
             try data.write(to: url, options: .atomic)
             return true
         } catch {

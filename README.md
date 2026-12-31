@@ -79,7 +79,9 @@ Paste a link, watch it download, get a file. Native, light and private.
   for new videos only or include the older ones you selected. Danny checks
   when it opens and uses your current defaults for new videos. Open
   [Download → Following](docs/screenshots/follow-list.png) to check now or
-  unfollow. Your queue and downloaded files stay in place.
+  unfollow. Your queue and downloaded files stay in place. If a channel
+  combines several tabs, paste a single tab link to follow it. Posts with
+  numbered clips support one-time downloads only.
 - **Smart queue:** concurrent downloads, pause and resume (Pause All, ⌥⌘P), retry,
   cancel; a paused download survives a quit
 - **Speed modes:** Full Speed, Balanced or Background, your own limits, or Wi-Fi only

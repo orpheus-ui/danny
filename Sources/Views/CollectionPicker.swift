@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CollectionPicker: View {
     private let title: String
+    private let allowsFollowing: Bool
     private let alreadyFollowing: Bool
     private let canFollowSource: Bool
     private let onDownload: ([CollectionEntry]) -> Void
@@ -20,6 +21,7 @@ struct CollectionPicker: View {
         onCancel: @escaping () -> Void,
     ) {
         title = listing.title
+        allowsFollowing = listing.allowsFollowing
         self.alreadyFollowing = alreadyFollowing
         self.canFollowSource = canFollowSource
         self.onDownload = onDownload
@@ -76,7 +78,7 @@ struct CollectionPicker: View {
                 .clipShape(.rect(cornerRadius: D.Radius.card))
             }
             HStack {
-                followButton
+                if allowsFollowing { followButton }
                 Spacer()
                 Button("Cancel", role: .cancel, action: onCancel)
                     .keyboardShortcut(.cancelAction)

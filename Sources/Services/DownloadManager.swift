@@ -33,6 +33,8 @@ final class DownloadManager {
     var pendingFollowing = false
     let followingState = FollowingState()
     private(set) var following: [FollowedCollection] = []
+    /// Shared by overlapping follows until the last one is removed.
+    private(set) var automaticEpisodes: Set<String> = []
     var collections: [UUID: CollectionListing] = [:]
     private(set) var lastFailureMessage: String?
     /// The last yt-dlp update check, for Settings: nil until one has run.
@@ -88,6 +90,7 @@ final class DownloadManager {
         #endif
         let history = self.historyURL.map(PersistenceStore.history(from:)) ?? QueueHistory()
         following = history.following
+        automaticEpisodes = history.automatic
         items = Self.restored(history.items).sorted { $0.addedAt > $1.addedAt }
         // `didSet` doesn't run in an initializer.
         updatePauseAll()
@@ -299,10 +302,10 @@ final class DownloadManager {
     func saveSoon() {
         guard !isSampleQueue, let historyURL else { return }
         saveDebounce?.cancel()
-        saveDebounce = Task { [items, following] in
+        saveDebounce = Task { [items, following, automaticEpisodes] in
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
-            PersistenceStore.save(items, following: following, to: historyURL)
+            PersistenceStore.save(items, following: following, automatic: automaticEpisodes, to: historyURL)
         }
     }
 }
@@ -316,15 +319,18 @@ extension DownloadManager {
     @discardableResult
     func enqueue(
         _ additions: [DownloadItem], replacing id: UUID? = nil, following updated: [FollowedCollection]? = nil,
+        automatic: Set<String>? = nil,
     ) -> Bool {
         var queue = items
         if let id { queue.removeAll { $0.id == id } }
         queue.insert(contentsOf: additions.reversed(), at: 0)
         if let updated {
+            let saved = updated.isEmpty ? [] : (automatic ?? automaticEpisodes)
             if !isSampleQueue, let historyURL,
-               !PersistenceStore.save(queue, following: updated, to: historyURL) { return false }
+               !PersistenceStore.save(queue, following: updated, automatic: saved, to: historyURL) { return false }
             saveDebounce?.cancel()
             following = updated
+            automaticEpisodes = saved
         }
         if let id { collections[id] = nil }
         if id != nil || !additions.isEmpty {

@@ -153,7 +153,7 @@ final class DownloadManager {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
         items[index].status = .resolving
         items[index].errorMessage = nil
-        items[index].existingFile = nil
+        if items[index].existingFilePolicy != .replace { items[index].existingFile = nil }
         let task = Task { [weak self] in
             guard let self else { return }
             await run(itemID: item.id)
@@ -234,8 +234,8 @@ final class DownloadManager {
         // Thrown, not nil: a nil path would mark a stopped card finished.
         let arguments = await youTubeTokens.arguments(extraArguments, for: url)
         try Task.checkCancellation()
-        guard let index = items.firstIndex(where: { $0.id == itemID }),
-              let sponsor = items[index].sponsorArguments(settings.sponsorBlockMode) else { return nil }
+        guard let sponsor = try await sponsorArguments(for: itemID),
+              let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }
         items[index].status = .downloading
         var finalPath: String?
         var progress = DownloadProgress(planned: planned)

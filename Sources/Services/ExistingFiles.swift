@@ -78,7 +78,9 @@ nonisolated enum ExistingFiles {
     }
 
     /// Match the exact Keep Both number, regardless of a title change.
-    static func sponsorFiles(id: String, suffix: String, in directory: URL) -> (video: URL?, hasCaption: Bool) {
+    @concurrent static func sponsorFiles(
+        id: String, suffix: String, in directory: URL,
+    ) async -> (video: URL?, hasCaption: Bool) {
         let stem = marker(id) + NSRegularExpression.escapedPattern(for: suffix)
         let candidates = matching(stem + #"(?:\.[^.]+)?\.[^.]+$"#, in: directory)
         let video = candidates.first {

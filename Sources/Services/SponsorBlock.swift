@@ -1,3 +1,5 @@
+import Foundation
+
 @MainActor
 extension SponsorBlockMode {
     /// Consent is read at launch, including resumes. Never persist lookup flags in a run.
@@ -16,6 +18,15 @@ extension SponsorBlockMode {
 }
 
 nonisolated struct SponsorBlockAttempt {
+    /// Some yt-dlp builds catch malformed API responses without printing a traceback.
+    private static let malformed = [
+        "ERROR: 'videoID'", "ERROR: 'segments'", "ERROR: 'segment'", "ERROR: 'category'",
+        "ERROR: 'videoDuration'", "ERROR: 'actionType'", "ERROR: 'description'",
+        "ERROR: Expecting value:", "ERROR: Expecting property name enclosed in double quotes",
+        "ERROR: Expecting ',' delimiter", "ERROR: Expecting ':' delimiter",
+        "ERROR: Unterminated string starting at:", "ERROR: Extra data: line ",
+    ]
+
     private var lookingUp = false
     private var failed = false
     private var otherError = false
@@ -28,13 +39,13 @@ nonisolated struct SponsorBlockAttempt {
         default:
             if lookingUp, line.hasPrefix("ERROR: Preprocessing: Unable to communicate with SponsorBlock API")
                 || line.contains("yt_dlp/postprocessor/sponsorblock.py")
-                || (!failed && (line.hasPrefix("ERROR: Expecting value:") || line.hasPrefix("ERROR: 'videoID'")
-                        || line.hasPrefix("ERROR: 'segment'") || line.hasPrefix("ERROR: 'category'")))
+                || (!failed && Self.malformed.contains(where: { line.hasPrefix($0) }))
             {
                 failed = true
                 return true
             } else if line.hasPrefix("ERROR:") {
                 otherError = true
+                lookingUp = false
             } else if failed, !receivedMedia, YTDLPClient.parseProgressLine(line) != nil {
                 receivedMedia = true
             }
@@ -57,20 +68,41 @@ nonisolated struct SponsorBlockAttempt {
     }
 }
 
+nonisolated struct SponsorPlan: Sendable {
+    let arguments: [String]
+    let conflict: URL?
+}
+
 extension DownloadItem {
     /// Recheck the destination immediately before postprocessing. A completed file
     /// can appear after the initial check, especially while a card is paused.
-    mutating func sponsorArguments(_ mode: SponsorBlockMode) -> [String]? {
+    func sponsorPlan(_ mode: SponsorBlockMode) async -> SponsorPlan {
         let options = mode.arguments(for: self)
         guard !options.isEmpty, let run, let videoID,
               let index = run.output.lastIndex(of: "-o"), let template = run.output.dropFirst(index + 1).first,
-              let marker = template.range(of: "[%(id)s]", options: .backwards) else { return [] }
+              let marker = template.range(of: "[%(id)s]", options: .backwards)
+        else { return SponsorPlan(arguments: [], conflict: nil) }
         let suffix = String(template[marker.upperBound...].dropLast(".%(ext)s".count))
-        let matches = ExistingFiles.sponsorFiles(id: videoID, suffix: suffix, in: run.directory)
+        let matches = await ExistingFiles.sponsorFiles(id: videoID, suffix: suffix, in: run.directory)
         if let video = matches.video {
-            existingFile = ExistingFile(path: video.path)
+            return SponsorPlan(arguments: [], conflict: video)
+        }
+        let arguments = matches.hasCaption ? SponsorBlockMode.chapters.arguments(for: self) : options
+        return SponsorPlan(arguments: arguments, conflict: nil)
+    }
+}
+
+extension DownloadManager {
+    func sponsorArguments(for id: UUID) async throws -> [String]? {
+        guard let item = items.first(where: { $0.id == id }) else { return nil }
+        let mode = settings.sponsorBlockMode
+        let plan = await item.sponsorPlan(mode)
+        try Task.checkCancellation()
+        guard let current = items.first(where: { $0.id == id }), current.run == item.run else { return nil }
+        if let conflict = plan.conflict {
+            updateItem(id) { $0.existingFile = ExistingFile(path: conflict.path) }
             return nil
         }
-        return matches.hasCaption ? SponsorBlockMode.chapters.arguments(for: self) : options
+        return settings.sponsorBlockMode == mode ? plan.arguments : []
     }
 }

@@ -77,7 +77,32 @@ struct SponsorBlockDownloadTests {
         #expect(report.sponsorBlock.retryArguments(for: ["--sponsorblock-remove", "sponsor"]) == nil)
     }
 
-    @Test func `protect a video or caption that appeared while paused, including Keep Both`() throws {
+    @Test(arguments: [
+        "ERROR: 'segments'", "ERROR: 'videoDuration'", "ERROR: 'actionType'",
+        "ERROR: Expecting property name enclosed in double quotes: line 1 column 3 (char 2)",
+        "ERROR: Expecting ',' delimiter: line 1 column 19 (char 18)",
+        "ERROR: Unterminated string starting at: line 1 column 2 (char 1)",
+    ])
+    func `malformed responses fall back only during lookup and never hide media failures`(diagnostic: String) {
+        let arguments = ["--sponsorblock-mark", "sponsor", "--embed-chapters"]
+        var report = DownloadReport()
+        _ = report.read("@PP|SponsorBlock|started", staged: false)
+        _ = report.read(diagnostic, staged: false)
+        #expect(report.errors.isEmpty)
+        #expect(report.sponsorBlock.retryArguments(for: arguments) == ["--no-overwrites"])
+        _ = report.read("ERROR: HTTP Error 403: Forbidden", staged: false)
+        #expect(report.errors == ["ERROR: HTTP Error 403: Forbidden"])
+        #expect(report.sponsorBlock.retryArguments(for: arguments) == nil)
+
+        var finished = DownloadReport()
+        _ = finished.read("@PP|SponsorBlock|started", staged: false)
+        _ = finished.read("@PP|SponsorBlock|finished", staged: false)
+        _ = finished.read(diagnostic, staged: false)
+        #expect(finished.errors == [diagnostic])
+        #expect(finished.sponsorBlock.retryArguments(for: arguments) == nil)
+    }
+
+    @Test func `protect a video or caption that appeared while paused, including Keep Both`() async throws {
         let directory = scratch.folder()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var item = try video()
@@ -85,18 +110,24 @@ struct SponsorBlockDownloadTests {
             directory: directory, format: [], output: YTDLPClient.outputArguments(in: directory, suffix: " (2)"),
         )
         try Data().write(to: directory.appendingPathComponent("Clip [AAAAAAAAAAA].mp4"))
-        let cut = item.sponsorArguments(.skip) ?? []
-        #expect(cut.contains("--sponsorblock-remove"))
+        let cut = await item.sponsorPlan(.skip)
+        #expect(cut.arguments.contains("--sponsorblock-remove"))
+        #expect(cut.conflict == nil)
         let caption = directory.appendingPathComponent("Clip [AAAAAAAAAAA] (2).en.vtt")
         try Data().write(to: caption)
-        let mark = item.sponsorArguments(.skip) ?? []
-        #expect(mark.contains("--sponsorblock-mark"))
+        let mark = await item.sponsorPlan(.skip)
+        #expect(mark.arguments.contains("--sponsorblock-mark"))
+        #expect(mark.conflict == nil)
         let movie = directory.appendingPathComponent("Clip [AAAAAAAAAAA] (2).mp4")
         try Data().write(to: movie)
-        let conflict = item.sponsorArguments(.skip)
-        #expect(conflict == nil)
-        let found = try #require(item.existingFile)
-        #expect(URL(fileURLWithPath: found.path).resolvingSymlinksInPath() == movie.resolvingSymlinksInPath())
+        let conflict = await item.sponsorPlan(.skip)
+        #expect(conflict.arguments.isEmpty)
+        let found = try #require(conflict.conflict)
+        #expect(found.resolvingSymlinksInPath() == movie.resolvingSymlinksInPath())
+        #expect(item.existingFile == nil)
+        let disabled = await item.sponsorPlan(.off)
+        #expect(disabled.arguments.isEmpty)
+        #expect(disabled.conflict == nil)
     }
 
     enum Response: CaseIterable, Sendable {

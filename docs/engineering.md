@@ -91,7 +91,7 @@ big-bang rewrites.
   timing, caption files and lookup failures using a local server and synthetic media.
 - `scripts/check-clips.py Resources/bin` tests byte ranges on synthetic media
   over loopback HTTP. It checks duration and transfer size for combined and
-  separate streams, rejected seeks, invalid ranges and cancellation.
+  separate streams, embedded chapters, rejected seeks, invalid ranges and cancellation.
 
 ### Card snapshots
 

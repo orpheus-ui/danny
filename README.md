@@ -63,9 +63,9 @@ Paste a link, watch it download, get a file. Native, light and private.
   for just the copied link. The bitrate applies only when converting audio.
 - **Save a clip.** In [Download from URL](docs/screenshots/after93-clip.png), choose
   **Download a clip** and enter start and end times. Danny requests just that
-  section from seekable HTTP video or audio streams with a known duration.
-  Cuts may land on nearby keyframes. Clips omit full-length captions and
-  SponsorBlock processing.
+  section from indexed MP4 or M4A streams with a known duration. Clips need
+  Full Speed and cannot use a SOCKS proxy. Cuts may land on nearby keyframes.
+  Resuming restarts the section. Clips omit captions and SponsorBlock.
 - **Subtitles and chapters** are optional in [Settings → Downloads](docs/screenshots/subs-downloads.png).
   Pick subtitle languages on the [video card](docs/screenshots/subs-choose.png)
   or skip them. Danny labels auto-generated captions and saves subtitle files

@@ -62,7 +62,9 @@ extension DownloadManager {
         guard !Task.isCancelled, items.contains(where: { $0.id == itemID && $0.status == .resolving })
         else { return nil }
         try item?.clip?.validate(metadata, hasFFmpeg: binaries.ffmpegDirectory != nil)
-        if item?.clip != nil {
+        if let clip = item?.clip {
+            let options = clip.arguments + SystemProxy.current() + YTDLPClient.limitRateArguments(settings.speedLimit)
+            try ClipRange.checkTransport(options)
             if let previous = item?.videoID, previous != metadata.id {
                 throw YTDLPError(message: "This link now points to a different video. Add a new clip.")
             }

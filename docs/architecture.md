@@ -54,7 +54,11 @@ Tests/DannyTests/       Swift Testing unit tests
    codes and their sources, without saving subtitle URLs.
    A clip also stores the requested start and end in milliseconds. Every probe
    checks the source identity and duration and limits format choices to direct
-   HTTP(S) streams. Each range has its own queue identity and filename marker,
+   MP4 or M4A streams over HTTP(S). A bounded range check verifies a seek
+   index on each selected input, reading at most 64 KiB per stream. This uses
+   ephemeral requests without cookies or saved credentials. Clip transfers
+   cannot enforce speed caps or SOCKS proxies and stop if either is active.
+   Each range has its own queue identity and filename marker,
    so a clip cannot replace the full download or suppress a followed episode.
    yt-dlp passes the section to FFmpeg with seeking required. There is no
    fallback to downloading the whole video. Stream copying can align cuts
@@ -81,8 +85,10 @@ Tests/DannyTests/       Swift Testing unit tests
    The card shows Merging only between yt-dlp's `Merger` start and finish events.
    Moving or remuxing a single file leaves the card in Downloading. A successful
    exit publishes the final output path once.
-6. Pausing stops yt-dlp and its FFmpeg helpers and keeps the partial files; Resume queues the card and
-   yt-dlp continues them. Cancelling or removing an unfinished card deletes its
+6. Pausing stops yt-dlp and its FFmpeg helpers. Resume continues ordinary
+   partial downloads. A clip uses FFmpeg stream copy, which cannot resume
+   in place. Pausing discards that partial and Restart Clip fetches just the
+   selected section again. Cancelling or removing an unfinished card deletes its
    partial files (`.part`, merge parts) once yt-dlp has stopped; finished files are
    never touched.
 7. The item becomes `.finished` or `.failed`; history is saved (debounced) to `history.json`.

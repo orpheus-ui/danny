@@ -196,6 +196,7 @@ nonisolated struct YTDLPClient: Sendable {
             in: directory, progressTemplate: progressTemplate,
             extraArguments: ffmpeg + binaries.runtimeArguments + SystemProxy.current() + extraArguments,
         )
+        try ClipRange.checkTransport(arguments)
         let workspace = try AudioWorkspace.prepare(in: directory, arguments: &arguments)
         defer { workspace?.clean(keepingPartials: Task.isCancelled) }
         arguments.append(url.absoluteString)

@@ -60,8 +60,8 @@ struct AddURLSheet: View {
                 SettingsNote("Enter seconds, M:SS or H:MM:SS, optionally with milliseconds.")
             }
             SettingsNote("""
-            Clips don’t support live streams, playlists or channels. Cuts may shift \
-            to nearby keyframes. Subtitle files and SponsorBlock are off for clips.
+            Clips need a seekable MP4 or M4A and Full Speed. Cuts can shift to nearby \
+            keyframes. Resume restarts the clip. Subtitles and SponsorBlock are off.
             """)
         }
         .fixedSize(horizontal: false, vertical: true)

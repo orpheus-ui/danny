@@ -83,7 +83,7 @@ extension DownloadManager {
         let parent = file.deletingLastPathComponent().resolvingSymlinksInPath()
         let kinds = audio ? ExistingFiles.audioExtensions : ExistingFiles.videoExtensions
         let stem = file.deletingPathExtension().lastPathComponent
-        guard current.videoID == videoID,
+        guard current.outputID == videoID,
               parent.path == root.path || parent.deletingLastPathComponent().path == root.path,
               directories(for: current.sourceURL).contains(where: { $0.resolvingSymlinksInPath().path == parent.path }),
               let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
@@ -203,14 +203,16 @@ extension DownloadManager {
         Task {
             await run?.value
             try? await Task.sleep(for: .seconds(1))
+            // A paused clip starts from its selected time again. Its old FFmpeg output cannot resume.
+            let active = items.filter { $0.status.isActive && !($0.clip != nil && $0.status == .paused) }
             if let run = item.run, run.extractsAudio {
-                guard !items.contains(where: { $0.id == item.id && $0.status.isActive }) else { return }
-                let shared = items.contains { $0.outputID == videoID && $0.status.isActive }
+                guard !active.contains(where: { $0.id == item.id }) else { return }
+                let shared = active.contains { $0.outputID == videoID }
                 await run.removeAudioPartials(for: LegacyAudioSource(item), shared: shared)
                 return
             }
             // Another card for the same video (another link to it) may be using them.
-            guard !items.contains(where: { $0.outputID == videoID && $0.status.isActive }) else { return }
+            guard !active.contains(where: { $0.outputID == videoID }) else { return }
             for file in folders.flatMap({ ExistingFiles.partials(id: videoID, in: $0) }) {
                 // Direct clips use a single FFmpeg writer, never intermediate merge tracks.
                 if item.clip != nil, !file.pathExtension.lowercased().hasPrefix("part") { continue }

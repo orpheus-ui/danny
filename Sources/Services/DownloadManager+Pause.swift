@@ -57,7 +57,9 @@ extension DownloadManager {
         metadata: VideoMetadata,
         preset: QualityPreset,
     ) async throws -> DownloadRun? {
+        let clip = items.first { $0.id == itemID }?.clip
         if let item = items.first(where: { $0.id == itemID }), var kept = item.run {
+            if clip != nil { try await validateClipStreams(metadata) }
             if kept.extractsAudio {
                 let shared = items.contains { $0.id != itemID && $0.videoID == item.videoID && $0.status.isActive }
                 let source = LegacyAudioSource(item, metadata: metadata)
@@ -74,7 +76,7 @@ extension DownloadManager {
         }
         guard let choice = qualityChoice(for: itemID, metadata: metadata, preset: preset),
               let extras = videoExtras(for: itemID, choice: choice, metadata: metadata) else { return nil }
-        let clip = items.first { $0.id == itemID }?.clip
+        if clip != nil { try await validateClipStreams(metadata) }
         let selection = preset.arguments(for: choice)
         let format = clip?.selection(selection) ?? selection
         let directory = downloadDirectory(for: url)
@@ -98,8 +100,10 @@ extension DownloadManager {
 
     private func hold(_ id: UUID) {
         guard items.contains(where: { $0.id == id && $0.status.canPause }) else { return }
-        stopRun(id)
+        let run = stopRun(id)
+        if let item = items.first(where: { $0.id == id }), item.clip != nil { removePartials(of: item, after: run) }
         updateItem(id) {
+            if $0.clip != nil { $0.fractionCompleted = nil }
             $0.status = .paused
             $0.speedBytesPerSecond = nil
         }

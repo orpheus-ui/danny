@@ -208,7 +208,7 @@ struct DownloadCardView: View {
                 if item.status.canPause, let onPause {
                     Button("Pause", action: onPause)
                 } else if item.status == .paused, let onResume {
-                    Button("Resume", action: onResume)
+                    Button(item.clip == nil ? "Resume" : "Restart Clip", action: onResume)
                 }
                 if item.status.isActive {
                     Button("Cancel", action: onCancel)

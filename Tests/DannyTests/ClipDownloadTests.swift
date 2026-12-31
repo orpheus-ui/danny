@@ -20,7 +20,7 @@ struct ClipDownloadTests {
     /// the real extractor does before Danny moves the track to its final location.
     private func manager(
         metadata: String = """
-        {"id":"AAAAAAAAAAA","title":"Example","duration":5,"filesize_approx":100000,
+        {"id":"AAAAAAAAAAA","title":"Example","duration":5,"url":"https://example.com/stream.mp4","filesize_approx":100000,
          "subtitles":{"en":[{"ext":"vtt"}]},"automatic_captions":{"fr":[{"ext":"vtt"}]}}
         """,
         metered: Bool = false,
@@ -59,11 +59,13 @@ struct ClipDownloadTests {
         settings.sponsorBlockMode = .skip
         settings.askForSubtitles = true
         settings.embedVideoChapters = true
-        return DownloadManager(
+        let manager = DownloadManager(
             settings: settings, binaries: .init(ytdlp: script, ffmpegDirectory: folder),
             persists: history != nil, keepAwake: KeepAwakeTests.FakeKeepAwake(),
             network: NetworkTests.FakeNetworkPath(isMetered: metered), historyURL: history,
         )
+        manager.checkClipIndex = { url in #expect(url.host() == "example.com") }
+        return manager
     }
 
     private func read(_ name: String) throws -> String {
@@ -82,8 +84,8 @@ struct ClipDownloadTests {
     }
 
     @Test func `every selector fallback is restricted to direct HTTP media exactly once`() {
-        let direct = "[protocol~='^https?$']"
-        #expect(clip.selection([]) == ["-f", "(bv*+ba/b)" + direct])
+        let direct = "[protocol~='^https?$'][ext~='^(mp4|m4a)$']"
+        #expect(clip.selection([]) == ["-f", "(bv*+ba/b/ba)" + direct])
         for selector in ["ba/b", "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b"] {
             let arguments = ["-f", selector, "-S", "res:720"]
             let filtered = clip.selection(arguments)
@@ -93,6 +95,18 @@ struct ClipDownloadTests {
         #expect(clip.failureMessage("Requested format is not available") == ClipRange.unsupported)
         #expect(clip.failureMessage("FFmpeg exited with code 1") == ClipRange.unsupported)
         #expect(clip.failureMessage("Sign in") == "Sign in")
+    }
+
+    @Test func `a clip cannot bypass a SOCKS proxy or the download speed cap`() throws {
+        let section = clip.arguments
+        #expect(throws: YTDLPError.self) {
+            try ClipRange.checkTransport(section + ["--proxy", "socks5://localhost:1234"])
+        }
+        #expect(throws: YTDLPError.self) {
+            try ClipRange.checkTransport(section + ["--limit-rate", "500"])
+        }
+        try ClipRange.checkTransport(section)
+        try ClipRange.checkTransport(["--limit-rate", "500"])
     }
 
     @Test func `a clip requires FFmpeg even when the video duration is valid`() {
@@ -172,7 +186,7 @@ struct ClipDownloadTests {
         let probe = try read("probe")
         let download = try read("download")
         for arguments in [probe, download] {
-            #expect(arguments.contains("[protocol~='^https?$']"))
+            #expect(arguments.contains("[protocol~='^https?$'][ext~='^(mp4|m4a)$']"))
             #expect(arguments.contains(audio ? "(ba/b)" : "[height<=720]"))
             for flag in ["--write-subs", "--write-auto-subs", "--sub-langs", "--sponsorblock-", "--embed-chapters"] {
                 #expect(!arguments.contains(flag))
@@ -183,7 +197,7 @@ struct ClipDownloadTests {
         #expect(download.contains("--download-sections\n*1.5-5\n"))
         #expect(download.contains("--downloader-args\nffmpeg_i:-seekable 1\n"))
         #expect(download.contains("id = 'AAAAAAAAAAA'"))
-        #expect(download.contains("-abort_on empty_output+empty_output_stream"))
+        #expect(download.contains("-abort_on empty_output+empty_output_stream -map_chapters -1"))
         #expect(download.contains("[%(id)s clip-1500-5000].%(ext)s"))
     }
 
@@ -220,8 +234,9 @@ struct ClipDownloadTests {
 
     @Test func `clip choices omit manifests and full download sizes`() throws {
         var metadata = VideoMetadata(id: "one", title: "Example", formats: [
-            FormatInfo(formatID: "one", transport: "https", height: 720, filesize: 123),
+            FormatInfo(formatID: "one", transport: "https", fileExtension: "mp4", height: 720, filesize: 123),
             FormatInfo(formatID: "two", transport: "m3u8_native", height: 1080, filesize: 456),
+            FormatInfo(formatID: "three", transport: "https", fileExtension: "webm", height: 1080),
         ])
         metadata.restrictToClipFormats()
         let choices = try #require(metadata.formats)
@@ -265,7 +280,7 @@ struct ClipDownloadTests {
         #expect(manager.items.first?.status == .failed)
         #expect(manager.items.first?.errorMessage?.contains("ends after") == true)
         let probe = try read("probe")
-        #expect(probe.contains("-f\n(b)[protocol~='^https?$']\n"))
+        #expect(probe.contains("-f\n(b)[protocol~='^https?$'][ext~='^(mp4|m4a)$']\n"))
         #expect(!exists("download"))
     }
 }

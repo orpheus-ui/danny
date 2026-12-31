@@ -42,6 +42,7 @@ final class DownloadManager {
     private(set) var isCheckingEngine = false
 
     let settings: AppSettings
+    @ObservationIgnored var checkClipIndex: @Sendable (URL) async throws -> Void = { try await ClipIndex.validate($0) }
     /// Signed-in sites; a run passes the link's site cookies to yt-dlp when present.
     var sessions: (any CookieSource)?
     let youTubeTokens = YouTubeTokens()

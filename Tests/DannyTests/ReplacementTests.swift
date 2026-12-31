@@ -111,4 +111,20 @@ struct ReplacementTests {
         #expect(FileManager.default.fileExists(atPath: original.path))
         #expect(FileManager.default.fileExists(atPath: conflict.path))
     }
+
+    @Test func `a numbered clip keeps its range and copy number on replacement`() async throws {
+        let clip = try #require(ClipRange(start: "1.5", end: "5"))
+        manager.updateItem(id) { $0.clip = clip }
+        let full = try file("Clip [abc].mp4")
+        let original = try file("Clip [abc clip-1500-5000].mp4")
+        let conflict = try file("Clip [abc clip-1500-5000] (3).mp4")
+        await confirm(conflict)
+        let output = try await manager.existingFileCheck(
+            for: id, videoID: "abc clip-1500-5000", choice: .video(maxHeight: nil), in: folder,
+        )
+        #expect(output?.contains(where: { $0.hasSuffix("[%(id)s clip-1500-5000] (3).%(ext)s") }) == true)
+        #expect(FileManager.default.fileExists(atPath: full.path))
+        #expect(FileManager.default.fileExists(atPath: original.path))
+        #expect(!FileManager.default.fileExists(atPath: conflict.path))
+    }
 }

@@ -77,8 +77,30 @@ struct SponsorBlockDownloadTests {
         #expect(report.sponsorBlock.retryArguments(for: ["--sponsorblock-remove", "sponsor"]) == nil)
     }
 
+    @Test func `protect a video or caption that appeared while paused, including Keep Both`() throws {
+        let directory = scratch.folder()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var item = try video()
+        item.run = DownloadRun(
+            directory: directory, format: [], output: YTDLPClient.outputArguments(in: directory, suffix: " (2)"),
+        )
+        try Data().write(to: directory.appendingPathComponent("Clip [AAAAAAAAAAA].mp4"))
+        let cut = item.sponsorArguments(.skip) ?? []
+        #expect(cut.contains("--sponsorblock-remove"))
+        let caption = directory.appendingPathComponent("Clip [AAAAAAAAAAA] (2).en.vtt")
+        try Data().write(to: caption)
+        let mark = item.sponsorArguments(.skip) ?? []
+        #expect(mark.contains("--sponsorblock-mark"))
+        let movie = directory.appendingPathComponent("Clip [AAAAAAAAAAA] (2).mp4")
+        try Data().write(to: movie)
+        let conflict = item.sponsorArguments(.skip)
+        #expect(conflict == nil)
+        let found = try #require(item.existingFile)
+        #expect(URL(fileURLWithPath: found.path).resolvingSymlinksInPath() == movie.resolvingSymlinksInPath())
+    }
+
     enum Response: CaseIterable, Sendable {
-        case unavailable, malformed, unrelated, noSegments
+        case unavailable, malformed, caught, completed, unrelated, noSegments
 
         var diagnostic: String {
             switch self {
@@ -86,6 +108,13 @@ struct SponsorBlockDownloadTests {
                 """
                 ERROR: Preprocessing: Unable to communicate with SponsorBlock API: HTTP Error 503: Service Unavailable
                 @P|100|100|1.00MiB/s|140
+                """
+            case .caught:
+                "ERROR: Expecting value: line 1 column 1 (char 0)"
+            case .completed:
+                """
+                ERROR: Preprocessing: Unable to communicate with SponsorBlock API: HTTP Error 503
+                FILE:completed.mp4
                 """
             case .malformed:
                 """
@@ -168,7 +197,7 @@ struct SponsorBlockDownloadTests {
         let attempts = try read("attempts").split(separator: "\n")
         #expect(!probe.contains("--sponsorblock-"))
         #expect(first.contains("--sponsorblock-remove\nsponsor\n"))
-        let retried = response == .unavailable || response == .malformed
+        let retried = response == .unavailable || response == .malformed || response == .caught
         #expect(attempts.count == (retried ? 2 : 1))
         if retried {
             let retry = try read("retry")
@@ -179,6 +208,9 @@ struct SponsorBlockDownloadTests {
         if response == .unrelated {
             #expect(item.status == .failed)
             #expect(item.filePath == nil)
+        } else if response == .completed {
+            #expect(item.status == .finished)
+            #expect(item.filePath == "completed.mp4")
         } else {
             #expect(item.status == .finished)
             #expect(item.filePath == directory.appendingPathComponent("Clip [AAAAAAAAAAA].mp4").path)

@@ -77,6 +77,17 @@ nonisolated enum ExistingFiles {
         }
     }
 
+    /// Match the exact Keep Both number, regardless of a title change.
+    static func sponsorFiles(id: String, suffix: String, in directory: URL) -> (video: URL?, hasCaption: Bool) {
+        let stem = marker(id) + NSRegularExpression.escapedPattern(for: suffix)
+        let candidates = matching(stem + #"(?:\.[^.]+)?\.[^.]+$"#, in: directory)
+        let video = candidates.first {
+            videoExtensions.contains($0.pathExtension.lowercased())
+                && $0.deletingPathExtension().lastPathComponent.hasSuffix("[\(filenameID(id))]" + suffix)
+        }
+        return (video, candidates.contains { SubtitleTrack.isSidecar($0.path) })
+    }
+
     private static func files(for id: String, in directory: URL) -> [URL] {
         // The id ends the name, before any Keep Both number: a title that merely
         // contains "[id]" doesn't match, nor do merge parts (`… [id].f137.mp4`).

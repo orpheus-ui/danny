@@ -234,7 +234,8 @@ final class DownloadManager {
         // Thrown, not nil: a nil path would mark a stopped card finished.
         let arguments = await youTubeTokens.arguments(extraArguments, for: url)
         try Task.checkCancellation()
-        guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }
+        guard let index = items.firstIndex(where: { $0.id == itemID }),
+              let sponsor = items[index].sponsorArguments(settings.sponsorBlockMode) else { return nil }
         items[index].status = .downloading
         var finalPath: String?
         var progress = DownloadProgress(planned: planned)
@@ -250,7 +251,6 @@ final class DownloadManager {
             }
         }
         let selection = items[index].playlistDownloadArguments
-        let sponsor = settings.sponsorBlockMode.arguments(for: items[index])
         for try await event in client.downloadStream(
             url: url, into: items[index].run?.directory ?? downloadDirectory(for: url), binaries: binaries,
             extraArguments: arguments + selection + sponsor + YTDLPClient.limitRateArguments(settings.speedLimit),

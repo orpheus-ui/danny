@@ -28,6 +28,8 @@ nonisolated struct SponsorBlockAttempt {
         default:
             if lookingUp, line.hasPrefix("ERROR: Preprocessing: Unable to communicate with SponsorBlock API")
                 || line.contains("yt_dlp/postprocessor/sponsorblock.py")
+                || (!failed && (line.hasPrefix("ERROR: Expecting value:") || line.hasPrefix("ERROR: 'videoID'")
+                        || line.hasPrefix("ERROR: 'segment'") || line.hasPrefix("ERROR: 'category'")))
             {
                 failed = true
                 return true
@@ -52,5 +54,23 @@ nonisolated struct SponsorBlockAttempt {
         retry.removeSubrange(start ..< (addedChapters ? end + 1 : end))
         if !retry.contains("--no-overwrites") { retry.append("--no-overwrites") }
         return retry
+    }
+}
+
+extension DownloadItem {
+    /// Recheck the destination immediately before postprocessing. A completed file
+    /// can appear after the initial check, especially while a card is paused.
+    mutating func sponsorArguments(_ mode: SponsorBlockMode) -> [String]? {
+        let options = mode.arguments(for: self)
+        guard !options.isEmpty, let run, let videoID,
+              let index = run.output.lastIndex(of: "-o"), let template = run.output.dropFirst(index + 1).first,
+              let marker = template.range(of: "[%(id)s]", options: .backwards) else { return [] }
+        let suffix = String(template[marker.upperBound...].dropLast(".%(ext)s".count))
+        let matches = ExistingFiles.sponsorFiles(id: videoID, suffix: suffix, in: run.directory)
+        if let video = matches.video {
+            existingFile = ExistingFile(path: video.path)
+            return nil
+        }
+        return matches.hasCaption ? SponsorBlockMode.chapters.arguments(for: self) : options
     }
 }

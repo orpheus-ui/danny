@@ -229,6 +229,10 @@ nonisolated struct YTDLPClient: Sendable {
         try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
             if let retry = report.sponsorBlock.retryArguments(for: extraArguments) {
+                if let path = report.outputs.last {
+                    onEvent(.outputFile(path))
+                    return
+                }
                 try await runDownload(
                     url: url, into: directory, binaries: binaries, extraArguments: retry,
                     reusingMedia: report.sponsorBlock.receivedMedia, onEvent: onEvent,

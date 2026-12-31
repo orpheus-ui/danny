@@ -81,6 +81,12 @@ final class AppModel {
         manager = DownloadManager(settings: settings)
         watcher = ClipboardWatcher(settings: settings, manager: manager)
         manager.sessions = sessions
+        let environment = ProcessInfo.processInfo.environment
+        if environment["XCTestConfigurationFilePath"] == nil, environment["XCTestBundlePath"] == nil,
+           environment["XCTestSessionIdentifier"] == nil
+        {
+            manager.checkFollowingOnLaunch()
+        }
         system = SystemStatus(manager: manager, menuBar: menuBar)
         Task { [manager] in await manager.checkEngine() }
         menuBarItem = MenuBarItem(
@@ -116,6 +122,7 @@ struct DannyCommands: Commands {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.pasteAudio) private var pasteAudio
+    @FocusedValue(\.showFollowing) private var showFollowing
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {}
@@ -135,11 +142,15 @@ struct DannyCommands: Commands {
                 model.manager.pendingManualAdd = true
             }
             .keyboardShortcut("n", modifiers: [.command])
+            .disabled(model.manager.pendingFollowing)
 
             Button("Browser Capture…") {
                 openWindow(id: "sniffer")
             }
             .keyboardShortcut("b", modifiers: [.command, .shift])
+
+            Button("Following…") { showFollowing?.wrappedValue = true }
+                .disabled(showFollowing == nil)
 
             Button(model.manager.canPauseAll || !model.manager.canResumeAll ? "Pause All" : "Resume All") {
                 if model.manager.canPauseAll { model.manager.pauseAll() } else { model.manager.resumeAll() }

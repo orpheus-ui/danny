@@ -73,11 +73,21 @@ extension DownloadManager {
         enqueue(collectionItems(selected, preset: parent.qualityOverride), replacing: id)
     }
 
-    func collectionItems(_ entries: [CollectionEntry], preset: QualityPreset?) -> [DownloadItem] {
-        var active = Set(items.lazy.filter(\.status.isActive).map { Self.downloadKey(for: $0) })
+    func collectionItems(
+        _ entries: [CollectionEntry], preset: QualityPreset?, skipFinished: Bool = false,
+    ) -> [DownloadItem] {
+        var active = Set<String>()
+        var videos = Set<String>()
+        for item in items where item.status.isActive || (skipFinished && item.status == .finished) {
+            active.insert(Self.downloadKey(for: item))
+            if item.playlistIndex == nil, let id = item.collectionEntryID ?? item.videoID {
+                videos.insert(item.host.lowercased() + "/" + id)
+            }
+        }
         return entries.compactMap { entry in
             let indexedID = entry.playlistIndex == nil ? nil : entry.id
-            guard let url = entry.url, active.insert(Self.downloadKey(url, indexedID: indexedID)).inserted
+            guard let url = entry.url, active.insert(Self.downloadKey(url, indexedID: indexedID)).inserted,
+                  indexedID != nil || videos.insert((url.host?.lowercased() ?? "") + "/" + entry.id).inserted
             else { return nil }
             var item = DownloadItem(url: Self.normalize(url))
             item.title = entry.title

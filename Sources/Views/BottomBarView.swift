@@ -6,6 +6,7 @@ struct BottomBarView: View {
     var onPaste: () -> Void
     var onPasteAudio: () -> Void
     var onEnterURL: () -> Void
+    var onFollowing: () -> Void
     /// The activity pill beside Sort; nil hides it. Read in this body, so the pill's
     /// speed redraws the bar and not the list above it.
     var activity: () -> QueueActivity? = { nil }
@@ -39,6 +40,8 @@ struct BottomBarView: View {
                         Button("Paste from Clipboard", action: onPaste)
                         Button("Paste as Audio…", action: onPasteAudio)
                         Button("Enter URL…", action: onEnterURL)
+                        Divider()
+                        Button("Following…", action: onFollowing)
                     }
                     .accessibilityLabel("Add download")
                     .help("Add download")

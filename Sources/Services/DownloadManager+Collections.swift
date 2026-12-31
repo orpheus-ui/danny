@@ -9,20 +9,29 @@ extension DownloadManager {
 
     /// Treat watch links, short links and a playlist's copy of the same
     /// video as one active download without changing the URL sent to the site.
-    static func downloadKey(_ url: URL) -> String {
-        if let id = YouTubeTokens.videoID(in: url) { return "youtube:" + id }
-        return normalize(url).absoluteString
+    static func downloadKey(_ url: URL, indexedID: String? = nil) -> String {
+        let page = normalize(url)
+        guard var parts = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return page.absoluteString }
+        parts.scheme = parts.scheme?.lowercased()
+        parts.host = parts.host?.lowercased()
+        let canonical = parts.url ?? page
+        if let indexedID { return canonical.absoluteString + "#" + indexedID }
+        if let id = YouTubeTokens.videoID(in: canonical) { return "youtube:" + id }
+        return canonical.absoluteString
     }
 
-    func hasActiveDownload(for url: URL) -> Bool {
-        let key = Self.downloadKey(url)
-        return items.contains { $0.status.isActive && Self.downloadKey($0.sourceURL) == key }
+    static func downloadKey(for item: DownloadItem) -> String {
+        downloadKey(item.sourceURL, indexedID: item.playlistIndex == nil ? nil : item.collectionEntryID)
+    }
+
+    func hasActiveDownload(matching key: String) -> Bool {
+        items.contains { $0.status.isActive && Self.downloadKey(for: $0) == key }
     }
 
     @discardableResult
     func add(url: URL, qualityOverride: QualityPreset? = nil) -> Bool {
         let normalized = Self.normalize(url)
-        guard !hasActiveDownload(for: normalized) else { return false }
+        guard !hasActiveDownload(matching: Self.downloadKey(normalized)) else { return false }
         var item = DownloadItem(url: normalized)
         item.qualityOverride = qualityOverride
         item.title = normalized.host ?? normalized.absoluteString
@@ -39,7 +48,7 @@ extension DownloadManager {
             throw YTDLPError(message: "This link now points to a collection. Add the collection separately.")
         }
         guard !listing.entries.isEmpty else {
-            throw YTDLPError(message: "No videos found. Check the link or sign in to the site.")
+            throw YTDLPError(message: "No videos found in this collection. Check the link or try again later.")
         }
         collections[itemID] = listing
         updateItem(itemID) {
@@ -65,13 +74,16 @@ extension DownloadManager {
     }
 
     func collectionItems(_ entries: [CollectionEntry], preset: QualityPreset?) -> [DownloadItem] {
-        var active = Set(items.lazy.filter(\.status.isActive).map { Self.downloadKey($0.sourceURL) })
+        var active = Set(items.lazy.filter(\.status.isActive).map { Self.downloadKey(for: $0) })
         return entries.compactMap { entry in
-            guard let url = entry.url, active.insert(Self.downloadKey(url)).inserted else { return nil }
+            let indexedID = entry.playlistIndex == nil ? nil : entry.id
+            guard let url = entry.url, active.insert(Self.downloadKey(url, indexedID: indexedID)).inserted
+            else { return nil }
             var item = DownloadItem(url: Self.normalize(url))
             item.title = entry.title
             item.qualityOverride = preset
             item.collectionEntryID = entry.id
+            item.playlistIndex = entry.playlistIndex
             return item
         }
     }

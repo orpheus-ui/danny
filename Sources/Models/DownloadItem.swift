@@ -61,6 +61,12 @@ struct DownloadItem: Identifiable, Codable, Hashable {
     var videoID: String?
     /// A chosen entry must resolve to one video, never another collection.
     var collectionEntryID: String?
+    /// Some multi-video posts expose only the parent's stable URL.
+    var playlistIndex: Int?
+    var playlistArguments: [String] {
+        playlistIndex.map { ["--playlist-items", String($0)] } ?? []
+    }
+
     /// A one-off selection in Enter URL. Older items and ordinary paste or drop follow the default.
     var qualityOverride: QualityPreset?
     /// The choice made on an Ask each time card.

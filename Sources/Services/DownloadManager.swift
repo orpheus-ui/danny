@@ -125,7 +125,8 @@ final class DownloadManager {
 
     func retry(id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }),
-              !hasActiveDownload(for: items[index].sourceURL) else { return }
+              !hasActiveDownload(matching: Self.downloadKey(for: items[index]))
+        else { return }
         items[index].status = .queued
         items[index].fractionCompleted = nil
         items[index].downloadedBytes = nil
@@ -270,7 +271,8 @@ final class DownloadManager {
         }
         for try await event in client.downloadStream(
             url: url, into: items[index].run?.directory ?? downloadDirectory(for: url), binaries: binaries,
-            extraArguments: arguments + YTDLPClient.limitRateArguments(settings.speedLimit),
+            extraArguments: arguments + items[index].playlistArguments + YTDLPClient
+                .limitRateArguments(settings.speedLimit),
         ) {
             try Task.checkCancellation()
             guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }

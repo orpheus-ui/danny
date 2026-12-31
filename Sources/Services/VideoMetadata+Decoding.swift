@@ -1,5 +1,74 @@
 import Foundation
 
+/// One file of a merged download, as the probe lists it.
+nonisolated struct RequestedFormat: Decodable {
+    var formatID: String
+    var filesize: Int64?
+    var filesizeApprox: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case formatID = "format_id"
+        case filesize
+        case filesizeApprox = "filesize_approx"
+    }
+}
+
+nonisolated struct VideoMetadata: Decodable {
+    var id: String
+    var title: String
+    var fileExtension: String?
+    var vcodec: String?
+    var acodec: String?
+    var thumbnail: String?
+    var webpageURL: String?
+    var webpageURLDomain: String?
+    var width: Int?
+    var height: Int?
+    var duration: Double?
+    var filesizeApprox: Int64?
+    var extractor: String?
+    /// The files a merged download fetches, such as video then audio.
+    var requestedFormats: [RequestedFormat]?
+
+    /// Approximate size of each file the download will fetch, by format id.
+    var plannedFiles: [String: Int64] {
+        var planned: [String: Int64] = [:]
+        for format in requestedFormats ?? [] {
+            planned[format.formatID] = format.filesize ?? format.filesizeApprox
+        }
+        return planned
+    }
+
+    /// Every format the site offers, for the quality options.
+    var formats: [FormatInfo]?
+    var subtitles: SubtitleLanguages?
+    var automaticCaptions: SubtitleLanguages?
+    var collection: CollectionListing?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case fileExtension = "ext"
+        case vcodec, acodec
+        case thumbnail
+        case webpageURL = "webpage_url"
+        case webpageURLDomain = "webpage_url_domain"
+        case width
+        case height
+        case duration
+        case filesizeApprox = "filesize_approx"
+        case extractor
+        case requestedFormats = "requested_formats"
+        case formats, subtitles
+        case automaticCaptions = "automatic_captions"
+    }
+
+    var resolutionLabel: String? {
+        guard let width, let height, width > 0, height > 0 else { return nil }
+        return "\(width)x\(height)"
+    }
+}
+
 nonisolated extension VideoMetadata {
     /// A collection may lack the id or title required on a video. Decode only
     /// its flat listing, leaving format selection for each requested child.

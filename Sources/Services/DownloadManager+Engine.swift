@@ -54,13 +54,17 @@ extension DownloadManager {
         let wantsCaptions = item?.subtitleSelection
             .map { !$0.isEmpty } ?? (settings.askForSubtitles && item?.run == nil)
         let discovery = choice != .audio && wantsCaptions ? ["--simulate", "--write-subs", "--write-auto-subs"] : []
-        let arguments = await youTubeTokens.arguments(cookies + presetArguments + discovery, for: url)
+        let options = presetArguments + discovery + (item?.playlistArguments ?? [])
+        let arguments = await youTubeTokens.arguments(cookies + options, for: url)
         let metadata = try await client.probe(url: url, binaries: binaries, extraArguments: arguments)
         guard !Task.isCancelled, items.contains(where: { $0.id == itemID && $0.status == .resolving })
         else { return nil }
         if let listing = metadata.collection {
             try offerCollection(listing, for: itemID)
             return nil
+        }
+        if item?.playlistIndex != nil, item?.collectionEntryID != metadata.id {
+            throw YTDLPError(message: "This collection changed. Add its link again and choose the video.")
         }
         // One change to the list, not one per field.
         updateItem(itemID) {

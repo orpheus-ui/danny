@@ -10,6 +10,7 @@ struct CollectionQueueTests {
     final class Engine: DownloadEngine {
         let listing: CollectionListing
         let downloads = Mutex<[URL]>([])
+        let indices = Mutex<[String]>([])
 
         init(entries: [CollectionEntry]) {
             listing = CollectionListing(title: "Workshop", entries: entries)
@@ -19,8 +20,13 @@ struct CollectionQueueTests {
         func probe(
             url: URL,
             binaries _: YTDLPClient.Binaries,
-            extraArguments _: [String],
+            extraArguments: [String],
         ) async throws -> VideoMetadata {
+            if let flag = extraArguments.firstIndex(of: "--playlist-items") {
+                let number = extraArguments[flag + 1]
+                indices.withLock { $0.append("probe-" + number) }
+                return VideoMetadata(id: "clip-" + number, title: "Clip")
+            }
             let id = url.lastPathComponent
             return VideoMetadata(id: id, title: id, collection: id == "list" ? listing : nil)
         }
@@ -29,9 +35,12 @@ struct CollectionQueueTests {
         func version(binaries _: YTDLPClient.Binaries) async -> String? { nil }
 
         func downloadStream(
-            url: URL, into directory: URL, binaries _: YTDLPClient.Binaries, extraArguments _: [String],
+            url: URL, into directory: URL, binaries _: YTDLPClient.Binaries, extraArguments: [String],
         ) -> AsyncThrowingStream<DownloadEvent, Error> {
             downloads.withLock { $0.append(url) }
+            if let flag = extraArguments.firstIndex(of: "--playlist-items") {
+                indices.withLock { $0.append("download-" + extraArguments[flag + 1]) }
+            }
             let path = directory.appendingPathComponent("Clip [\(url.lastPathComponent)].mp4").path
             return AsyncThrowingStream { continuation in
                 continuation.yield(.outputFile(path))
@@ -152,10 +161,41 @@ struct CollectionQueueTests {
         let manager = manager(engine)
         try manager.add(url: url("list"))
         try await settle { manager.items.first?.status == .failed }
+        #expect(manager.items.first?.asksForSignIn == false)
         let entry = try CollectionEntry(id: "nested", title: "Nested", url: url("list"))
         manager.enqueue(manager.collectionItems([entry], preset: nil))
         try await settle { manager.items.first?.status == .failed }
         #expect(manager.collections.isEmpty)
         #expect(engine.downloads.withLock { $0.isEmpty })
+    }
+
+    @Test func `one post supplies multiple choices and a changed index stops the wrong clip`() async throws {
+        let post = try url("list")
+        let entries = [1, 2, 3].map { index in
+            CollectionEntry(
+                id: index == 1 ? "changed" : "clip-\(index)",
+                title: "Clip",
+                url: post,
+                playlistIndex: index,
+            )
+        }
+        let engine = Engine(entries: entries)
+        let manager = manager(engine)
+        manager.add(url: post)
+        try await settle { !manager.collections.isEmpty }
+        try manager.chooseVideos(id: #require(manager.items.first?.id), entries: entries)
+        try await settle { manager.activeCount == 0 }
+        #expect(manager.items.map(\.status) == [.finished, .finished, .failed])
+        #expect(engine.indices.withLock { $0 } == ["probe-1", "probe-2", "download-2", "probe-3", "download-3"])
+    }
+
+    @Test func `duplicate checks ignore host case but preserve case-sensitive paths`() throws {
+        let manager = manager(Engine(entries: []))
+        manager.settings.downloadsOnlyOnWiFi = true
+        try manager.add(url: #require(URL(string: "https://EXAMPLE.com/Clip")))
+        let entry = try CollectionEntry(id: "one", title: "Clip", url: url("Clip"))
+        #expect(manager.collectionItems([entry], preset: nil).isEmpty)
+        let different = try url("clip")
+        #expect(manager.add(url: different))
     }
 }

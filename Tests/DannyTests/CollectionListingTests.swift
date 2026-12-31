@@ -10,6 +10,15 @@ struct CollectionListingTests {
         return try #require(metadata.collection)
     }
 
+    private func engine(_ script: String) throws -> YTDLPClient.Binaries {
+        let folder = scratch.folder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let binary = folder.appendingPathComponent("yt-dlp")
+        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: binary)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        return .init(ytdlp: binary, ffmpegDirectory: nil)
+    }
+
     @Test(arguments: [
         #"{"_type":"playlist"}"#,
         #"{"_type":"multi_video","entries":null}"#,
@@ -68,11 +77,14 @@ struct CollectionListingTests {
           {"entries":[],"webpage_url":"https://example.com/nested"},
           {"_type":"video","url":"https://example.com/stream"},
           {"_type":"url","url":"https://example.com/playlist.m3u8"},
+          {"_type":"url","url":"https://example.com/movie.mp4?signature=sample"},
+          {"_type":"url","url":"https://example.com/stream?X-Amz-Signature=sample"},
+          {"_type":"url","url":"https://example.com/media?token=sample"},
           {"url":"https://example.com/media.mp4?token=test"},
           {"_type":"video","url":"https://example.com/stream","webpage_url":"https://example.com/page"}
         ]}
         """)
-        #expect(result.entries.count == 13)
+        #expect(result.entries.count == 16)
         #expect(result.entries.compactMap(\.url).map(\.path) == ["/page"])
     }
 
@@ -90,6 +102,63 @@ struct CollectionListingTests {
         let streams = root.appendingPathComponent("streams")
         #expect(CollectionListing.probeURL(for: root).path == "/@channel/videos")
         #expect(CollectionListing.probeURL(for: streams) == streams)
+    }
+
+    @Test func `a channel without a videos tab retries its root but an explicit tab never falls back`() async throws {
+        let binaries = try engine("""
+        for last; do :; done
+        if [ "$last" = 'https://www.youtube.com/@channel/videos' ]; then
+          echo 'ERROR: This channel does not have a videos tab' >&2
+          exit 1
+        fi
+        echo '{"entries":[{"url":"https://www.youtube.com/shorts/AAAAAAAAAAA"}]}'
+        """)
+        let root = try #require(URL(string: "https://www.youtube.com/@channel"))
+        let item = try await YTDLPClient().probe(url: root, binaries: binaries)
+        #expect(item.collection?.entries.first?.url?.query == "v=AAAAAAAAAAA")
+        await #expect(throws: YTDLPError.self) {
+            try await YTDLPClient().probe(url: root.appendingPathComponent("videos"), binaries: binaries)
+        }
+    }
+
+    @Test(arguments: ["multi_video", "playlist"])
+    func `resolved post videos keep their own index and never retain a stream URL`(kind: String) async throws {
+        let binaries = try engine("""
+        echo '{"_type":"\(kind)", "webpage_url":"https://example.com/post", "entries":[
+          {"id":"a","url":"https://example.com/media/a.mp4?token=sample","webpage_url":"https://example.com/post",
+           "playlist_index":1},
+          {"id":"b","formats":[{"url":"https://example.com/media/b.mp4"}],"playlist_index":3},
+          {"id":"c","webpage_url":"https://example.com/post","playlist_index":4},
+          {"id":"d","url":"https://example.com/media/d.mp4","availability":"private","playlist_index":5}
+        ]}'
+        """)
+        let post = try #require(URL(string: "https://example.com/post?item=12"))
+        let item = try await YTDLPClient().probe(url: post, binaries: binaries)
+        let result = try #require(item.collection)
+        #expect(result.entries.compactMap(\.url) == [post, post])
+        #expect(result.entries.compactMap(\.playlistIndex) == [1, 3])
+        #expect(result.entries.compactMap { $0.url == nil ? nil : $0.id } == ["a", "b"])
+        let encoded = try #require(String(data: JSONEncoder().encode(result), encoding: .utf8))
+        #expect(!encoded.contains("token"))
+    }
+
+    @Test func `the selected index resolves one video and overrides the default download limit`() async throws {
+        let binaries = try engine("""
+        case "$*" in
+          *-j*"--playlist-items 3"*) echo '{"id":"b","title":"Second","playlist_index":3}' ;;
+          *) exit 1 ;;
+        esac
+        """)
+        let post = try #require(URL(string: "https://example.com/post"))
+        let selection = ["--playlist-items", "3"]
+        let item = try await YTDLPClient().probe(url: post, binaries: binaries, extraArguments: selection)
+        #expect(item.collection == nil)
+        #expect(item.id == "b")
+        let arguments = YTDLPClient.downloadArguments(
+            in: scratch.folder(), progressTemplate: "download:@P", extraArguments: selection,
+        )
+        #expect(arguments.filter { $0 == "--playlist-items" }.count == 1)
+        #expect(zip(arguments, arguments.dropFirst()).contains { $0 == "--playlist-items" && $1 == "3" })
     }
 
     @Test func `probe lists collections without expanding a video with playlist context`() async throws {

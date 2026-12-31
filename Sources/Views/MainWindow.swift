@@ -14,6 +14,7 @@ struct MainWindow: View {
     @State private var manualURL = ""
     @State private var audioPasteRequested = false
     @State private var audioPaste: AudioPaste?
+    @State private var collectionPrompt: CollectionPrompt?
     @State private var invalidAudioLink = false
     @State private var isSearching = false
     @State private var isDropTargeted = false
@@ -33,6 +34,16 @@ struct MainWindow: View {
         .focusedSceneValue(\.pasteAudio, audioShortcut)
         .onChange(of: audioPasteRequested) { pasteAsAudio() }
         .sheet(item: $audioPaste) { PasteAudioSheet(request: $0) }
+        .sheet(item: $collectionPrompt) { prompt in
+            CollectionPicker(listing: prompt.listing) { entries in
+                manager.chooseVideos(id: prompt.id, entries: entries)
+                collectionPrompt = nil
+            } onCancel: {
+                if manager.collections[prompt.id] != nil { manager.remove(id: prompt.id) }
+                collectionPrompt = nil
+            }
+            .id(prompt.id)
+        }
         .alert("No web link on the clipboard", isPresented: $invalidAudioLink) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -235,6 +246,7 @@ struct MainWindow: View {
             onSignIn: signInAction(for: item),
             onChoose: { manager.choose(id: item.id, choice: $0) },
             onChooseSubtitles: { manager.chooseSubtitles(id: item.id, tracks: $0) },
+            onChooseVideos: collectionAction(for: item),
             onResolveExisting: { manager.resolveExisting(id: item.id, with: $0) },
             onKeepExisting: {
                 manager.keepExisting(id: item.id)
@@ -279,7 +291,8 @@ struct MainWindow: View {
     }
 
     private var canPasteAudio: Bool {
-        audioPaste == nil && !invalidAudioLink && !manager.pendingManualAdd && !showConsentAlert && previewURL == nil
+        collectionPrompt == nil && audioPaste == nil && !invalidAudioLink && !manager.pendingManualAdd
+            && !showConsentAlert && previewURL == nil
     }
 
     private func pasteAsAudio() {
@@ -294,6 +307,16 @@ struct MainWindow: View {
 
 /// The list's keys: they act on the selected card.
 private extension MainWindow {
+    struct CollectionPrompt: Identifiable {
+        let id: UUID
+        let listing: CollectionListing
+    }
+
+    func collectionAction(for item: DownloadItem) -> (() -> Void)? {
+        guard item.status == .choosing, let listing = manager.collections[item.id] else { return nil }
+        return { collectionPrompt = CollectionPrompt(id: item.id, listing: listing) }
+    }
+
     var selectedItem: DownloadItem? {
         manager.visibleItems.first { $0.id == selection }
     }
@@ -319,6 +342,10 @@ private extension MainWindow {
     }
 
     func openSelected() -> KeyPress.Result {
+        if let item = selectedItem, let choose = collectionAction(for: item) {
+            choose()
+            return .handled
+        }
         guard let item = selectedItem, item.fileURL != nil else { return .ignored }
         manager.open(id: item.id)
         return .handled

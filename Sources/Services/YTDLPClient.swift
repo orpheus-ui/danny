@@ -45,6 +45,7 @@ nonisolated struct VideoMetadata: Decodable {
     var formats: [FormatInfo]?
     var subtitles: SubtitleLanguages?
     var automaticCaptions: SubtitleLanguages?
+    var collection: CollectionListing?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -94,6 +95,7 @@ nonisolated struct YTDLPClient: Sendable {
     /// How long `--version` may take before yt-dlp is killed. The macOS build unpacks
     /// itself on every run, which can take 20 s on a busy Mac.
     var versionTimeout: Duration = .seconds(60)
+    var probeTimeout: Duration = .seconds(120)
 
     struct Binaries: Sendable {
         let ytdlp: URL
@@ -156,16 +158,21 @@ nonisolated struct YTDLPClient: Sendable {
 
     @concurrent
     func probe(url: URL, binaries: Binaries, extraArguments: [String] = []) async throws -> VideoMetadata {
+        let page = CollectionListing.probeURL(for: url)
         let output = try await runProcess(
             binaries.ytdlp,
-            ["-J", "--no-playlist", "--skip-download"] + binaries.runtimeArguments + SystemProxy.current()
-                + extraArguments + [url.absoluteString],
+            ["-J", "--ignore-config", "--no-playlist", "--skip-download", "--flat-playlist"]
+                + binaries.runtimeArguments + SystemProxy.current() + extraArguments + [page.absoluteString],
+            timeout: probeTimeout,
         )
         guard let data = output.data(using: .utf8),
-              let metadata = try? JSONDecoder().decode(VideoMetadata.self, from: data)
+              var metadata = try? JSONDecoder().decode(VideoMetadata.self, from: data)
         else {
+            try Task.checkCancellation()
             throw YTDLPError(message: "Danny couldn't find a downloadable video at this link.")
         }
+        metadata.collection?.excludeSources([url, page])
+        try Task.checkCancellation()
         return metadata
     }
 
@@ -254,7 +261,7 @@ nonisolated struct YTDLPClient: Sendable {
                 } else if line.hasPrefix("WARNING") {
                     // Kept in the system log: they explain thin format lists (`log show
                     // --predicate 'subsystem == "app.danny.desktop"'`).
-                    Self.log.warning("\(line, privacy: .public)")
+                    Self.log.warning("\(line, privacy: .private)")
                 }
             }
         }
@@ -278,7 +285,8 @@ nonisolated struct YTDLPClient: Sendable {
 
     static func downloadArguments(in directory: URL, progressTemplate: String) -> [String] {
         [
-            "--newline", "--no-playlist", "--progress",
+            // One item only, even if the page becomes a collection after its probe.
+            "--ignore-config", "--newline", "--no-playlist", "--playlist-items", "1", "--progress",
             "--print", "after_move:%(playlist_index&TRACK|FILE)s:%(filepath)s",
             "--progress-template", progressTemplate,
             "--progress-template", "postprocess:@PP|%(progress.postprocessor)s|%(progress.status)s",
@@ -374,7 +382,7 @@ nonisolated struct YTDLPClient: Sendable {
         }
         let errorLines = errorText.split(separator: "\n").map(String.init)
         for line in errorLines where line.hasPrefix("WARNING") {
-            Self.log.warning("\(line, privacy: .public)")
+            Self.log.warning("\(line, privacy: .private)")
         }
 
         guard process.terminationStatus == 0 else {

@@ -70,6 +70,10 @@ Paste a link, watch it download, get a file. Native, light and private.
 <td width="50%" valign="top">
 
 ### Stay in control
+- **Playlists and channels** — add a collection link and click
+  [Choose Videos](docs/screenshots/collection-picker.png) to pick individual
+  videos or select all available entries. A video link with playlist context
+  still downloads just that video.
 - **Smart queue:** concurrent downloads, pause and resume (Pause All, ⌥⌘P), retry,
   cancel; a paused download survives a quit
 - **Speed modes:** Full Speed, Balanced or Background, your own limits, or Wi-Fi only

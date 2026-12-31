@@ -1,0 +1,164 @@
+import Foundation
+
+/// A flat list of pages to probe individually. Never retain an entry's signed
+/// stream, thumbnail, cookies or nested format metadata.
+nonisolated struct CollectionEntry: Identifiable, Hashable, Codable, Sendable {
+    let id: String
+    let title: String
+    let url: URL?
+}
+
+nonisolated struct CollectionListing: Hashable, Codable, Sendable {
+    let title: String
+    var entries: [CollectionEntry]
+
+    /// The root of a YouTube channel can return a list of tabs, each itself
+    /// a collection. Use its videos page unless the link names a specific tab.
+    static func probeURL(for url: URL) -> URL {
+        guard url.isYouTube, url.host?.lowercased() != "youtu.be" else { return url }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        if (parts.count == 1 && parts[0].hasPrefix("@"))
+            || (parts.count == 2 && ["channel", "c", "user"].contains(parts[0]))
+        {
+            return url.appendingPathComponent("videos", isDirectory: false)
+        }
+        return url
+    }
+
+    /// A flat result may link to its own container. Probing those entries
+    /// again would keep opening the same picker.
+    mutating func excludeSources(_ urls: [URL]) {
+        let sources = Set(urls.compactMap(\.pageURL))
+        for index in entries.indices {
+            let entry = entries[index]
+            if let url = entry.url, sources.contains(url) {
+                entries[index] = CollectionEntry(id: entry.id, title: entry.title, url: nil)
+            }
+        }
+    }
+}
+
+nonisolated extension CollectionListing {
+    private enum Keys: String, CodingKey {
+        case type = "_type"
+        case entries, title, extractor
+        case webpage = "webpage_url"
+    }
+
+    /// Even an empty or malformed collection must never be treated as a
+    /// single downloadable video.
+    init?(probe decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: Keys.self)
+        let kind = try root.decodeIfPresent(String.self, forKey: .type)
+        guard root.contains(.entries) || kind == "playlist" || kind == "multi_video" else { return nil }
+        let name = try root.decodeIfPresent(String.self, forKey: .title)?.trimmed
+        title = name ?? "Playlist"
+        entries = []
+        guard root.contains(.entries), try !root.decodeNil(forKey: .entries) else { return }
+        var list = try root.nestedUnkeyedContainer(forKey: .entries)
+        let source = try root.decodeIfPresent(String.self, forKey: .webpage).flatMap(URL.init(string:))
+        let extractor = try root.decodeIfPresent(String.self, forKey: .extractor)
+        let youtube = source?.isYouTube == true || extractor?.lowercased().hasPrefix("youtube") == true
+        var ids = [String: Int]()
+        var pages = Set<URL>()
+        while !list.isAtEnd {
+            try Task.checkCancellation()
+            let row = try list.superDecoder()
+            // Missing and malformed entries occupy a disabled row. A later
+            // occurrence with a usable page replaces an unavailable one.
+            let raw = try? FlatEntry(from: row)
+            let nested = try? row.container(keyedBy: Keys.self).contains(.entries)
+            let page = nested == true ? nil : raw?.page(youtube: youtube)
+            let id = raw?.id?.trimmed ?? page?.absoluteString ?? "unavailable:\(list.currentIndex)"
+            let label = raw?.title?.trimmed ?? (page == nil ? "Unavailable video" : "Video \(list.currentIndex)")
+            let entry = CollectionEntry(id: id, title: label, url: page)
+            if let index = ids[id] {
+                if entries[index].url == nil, let page, pages.insert(page).inserted { entries[index] = entry }
+                continue
+            }
+            if let page, !pages.insert(page).inserted { continue }
+            ids[id] = entries.count
+            entries.append(entry)
+        }
+        if let source { excludeSources([source]) }
+    }
+}
+
+private nonisolated struct FlatEntry: Decodable {
+    var id: String?
+    var title: String?
+    var type: String?
+    var extractor: String?
+    var availability: String?
+    var liveStatus: String?
+    var url: String?
+    var webpage: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, availability, url
+        case type = "_type"
+        case extractor = "ie_key"
+        case liveStatus = "live_status"
+        case webpage = "webpage_url"
+    }
+
+    func page(youtube: Bool) -> URL? {
+        guard type != "playlist", type != "multi_video", extractor?.lowercased() != "youtubetab",
+              liveStatus != "is_upcoming",
+              !["private", "needs_auth", "unavailable", "deleted"].contains(availability?.lowercased() ?? ""),
+              !["[private video]", "[deleted video]", "[unavailable video]"].contains(title?.lowercased() ?? "")
+        else { return nil }
+
+        // An absent _type defaults to video. Its "url" can be a signed
+        // stream. Trust only flat references or a canonical YouTube page.
+        if let link = webpage ?? url,
+           let parsed = URL(string: link, encodingInvalidCharacters: false), parsed.scheme != nil,
+           webpage != nil || type == "url" || type == "url_transparent" || parsed.isYouTube
+        {
+            return parsed.pageURL
+        }
+        guard youtube || extractor?.lowercased() == "youtube",
+              let id, id.wholeMatch(of: /[A-Za-z0-9_-]{11}/) != nil else { return nil }
+        return URL(string: "https://www.youtube.com/watch?v=\(id)")
+    }
+}
+
+private nonisolated extension String {
+    var trimmed: String? {
+        let value = trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+}
+
+private nonisolated extension URL {
+    var isYouTube: Bool {
+        let name = host?.lowercased() ?? ""
+        return name == "youtu.be" || name == "youtube.com" || name.hasSuffix(".youtube.com")
+    }
+
+    var pageURL: URL? {
+        guard let scheme = scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = host?.lowercased(), !host.isEmpty, user == nil, password == nil,
+              var parts = URLComponents(url: self, resolvingAgainstBaseURL: false),
+              !["m3u8", "mpd", "m4s"].contains(pathExtension.lowercased()) else { return nil }
+        if isYouTube {
+            let path = pathComponents.filter { $0 != "/" }
+            let key: String?
+            if host == "youtu.be" {
+                key = path.first
+            } else if path.first == "watch" {
+                key = parts.queryItems?.first { $0.name == "v" }?.value
+            } else if path.count == 2, ["shorts", "live", "embed"].contains(path[0]) {
+                key = path[1]
+            } else {
+                return nil
+            }
+            guard let key, key.wholeMatch(of: /[A-Za-z0-9_-]{11}/) != nil else { return nil }
+            return URL(string: "https://www.youtube.com/watch?v=\(key)")
+        }
+        parts.scheme = scheme
+        parts.host = host
+        parts.fragment = nil
+        return parts.url
+    }
+}

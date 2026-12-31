@@ -3,7 +3,7 @@ import Foundation
 enum ItemStatus: String, CaseIterable, Codable, Comparable {
     case queued
     case resolving
-    /// Waiting for the user to pick a quality on the card.
+    /// Waiting for a quality, subtitle or collection choice.
     case choosing
     /// Waiting for the user: a file of this video is already in the folder.
     case existing
@@ -59,6 +59,8 @@ struct DownloadItem: Identifiable, Codable, Hashable {
     var addedAt: Date
     /// The site's id for the video, from the probe; names its files `… [id].ext`.
     var videoID: String?
+    /// A chosen entry must resolve to one video, never another collection.
+    var collectionEntryID: String?
     /// A one-off selection in Enter URL. Older items and ordinary paste or drop follow the default.
     var qualityOverride: QualityPreset?
     /// The choice made on an Ask each time card.

@@ -14,20 +14,33 @@ extension DownloadManager {
         return false
     }
 
-    /// A launch or manual check already ran yt-dlp. Only probe separately
-    /// when automatic engine checks are off and no check has run yet.
+    struct EngineStatusID: Equatable {
+        let check: YTDLPUpdater.Check?
+        let checking: Bool
+        let blocked: Bool
+    }
+
+    /// A cancelled quit can reopen the queue without publishing a check.
+    var engineStatusID: EngineStatusID {
+        EngineStatusID(check: engineCheck, checking: isCheckingEngine, blocked: activity.installingUpdate)
+    }
+
+    /// Reuse the launch or manual check only while it describes the same binary.
     func toolVersions() async -> String? {
-        guard !activity.installingUpdate, !Task.isCancelled else { return nil }
+        let request = engineStatusID
+        guard !request.blocked, !Task.isCancelled else { return nil }
         let ytdlpText: String
         if !binaries.hasYTDLP {
             ytdlpText = "not found"
-        } else if let engineCheck {
+        } else if let engineCheck, let identity = engineCheck.identity,
+                  identity == YTDLPUpdater.BinaryIdentity(binaries.ytdlp)
+        {
             ytdlpText = engineCheck.installedVersion ?? "unavailable"
         } else if isCheckingEngine {
             return "Checking…"
         } else {
             let version = await activity.checkVersion(client: client, binaries: binaries)
-            guard !Task.isCancelled, !activity.installingUpdate, engineCheck == nil else { return nil }
+            guard !Task.isCancelled, request == engineStatusID else { return nil }
             ytdlpText = version ?? "unavailable"
         }
         let ffmpegInstalled = binaries.ffmpegDirectory != nil

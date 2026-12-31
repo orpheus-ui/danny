@@ -83,6 +83,15 @@ struct EngineCheckTests {
         #expect(!YTDLPClient.Binaries.missing.hasYTDLP)
     }
 
+    @Test func `an engine replaced at the same path invalidates the previous version`() async throws {
+        let binaries = try engine("echo 2026.09.01")
+        let manager = manager(keepsCurrent: true, client: YTDLPClient(), binaries: binaries)
+        await manager.checkEngine(with: updater())
+        let newer = try engine("echo 2026.10.01")
+        try #require(rename(newer.ytdlp.path, binaries.ytdlp.path) == 0)
+        #expect(await manager.toolVersions() == "yt-dlp 2026.10.01 · ffmpeg found")
+    }
+
     @Test func `a settings task cancelled during a version probe cannot publish a status`() async throws {
         let binaries = try engine("""
         echo ready > "$0.started"

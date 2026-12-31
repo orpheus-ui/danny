@@ -384,11 +384,16 @@ extension DownloadManager {
         defer { isCheckingEngine = false }
         await activity.runEngineCheck { [self] in
             guard !Task.isCancelled else { return }
+            var identity = YTDLPUpdater.BinaryIdentity(binaries.ytdlp)
             let installed = await client.version(binaries: binaries)
             guard !Task.isCancelled else { return }
             let outcome = await updater.update(from: installed)
-            if case .updated = outcome { refreshBinaries() }
-            if !Task.isCancelled { engineCheck = YTDLPUpdater.Check(outcome: outcome, installed: installed) }
+            if case .updated = outcome {
+                refreshBinaries()
+                identity = .init(updater.directory.appendingPathComponent("yt-dlp"))
+            }
+            guard !Task.isCancelled else { return }
+            engineCheck = YTDLPUpdater.Check(outcome: outcome, installed: installed, identity: identity)
         }
     }
 }

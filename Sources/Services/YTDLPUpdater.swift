@@ -21,17 +21,35 @@ nonisolated struct YTDLPUpdater: Sendable {
         case failed(String)
     }
 
+    /// Follow symlinks and notice both atomic replacements and in-place upgrades.
+    struct BinaryIdentity: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let seconds: time_t
+        let nanoseconds: Int
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+            seconds = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+        }
+    }
+
     /// A finished check: what it found, and when.
     struct Check: Equatable {
         let outcome: Outcome
-        let date: Date
+        let date = Date.now
+        let identity: BinaryIdentity?
         let installedVersion: String?
 
         /// Keep the local probe even when the network check fails. A successful
         /// install has already run the new binary and verified its version.
-        init(outcome: Outcome, installed: String?, date: Date = .now) {
+        init(outcome: Outcome, installed: String?, identity: BinaryIdentity?) {
             self.outcome = outcome
-            self.date = date
+            self.identity = identity
             installedVersion = switch outcome {
             case let .current(version), let .updated(version): version
             case .failed: installed

@@ -57,7 +57,7 @@ struct EngineSettings: View {
             An update already prepared will still install when you quit.
             """)
         }
-        .task(id: manager.engineCheck) {
+        .task(id: manager.engineStatusID) {
             guard let status = await manager.toolVersions(), !Task.isCancelled else { return }
             engineStatus = status
         }

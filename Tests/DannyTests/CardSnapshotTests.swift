@@ -6,6 +6,7 @@ import Testing
 struct CardSnapshotTests {
     private static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private let date = Date(timeIntervalSinceReferenceDate: 0)
 
     /// AppKit rasterizes text at the window's scale, even when the bitmap is explicitly sized.
     private final class CardWindow: NSWindow {
@@ -14,8 +15,22 @@ struct CardSnapshotTests {
 
     @Test(arguments: ItemStatus.allCases)
     func `download card matches its reference image`(status: ItemStatus) throws {
-        let actual = try render(status)
-        let name = "\(status.rawValue).png"
+        try compare(render(status), named: status.rawValue)
+    }
+
+    @Test
+    func `collection card matches its reference image`() throws {
+        let url = try #require(URL(string: "https://www.youtube.com/playlist?list=sample"))
+        var item = DownloadItem(url: url)
+        item.title = "Film photography workshop"
+        item.status = .choosing
+        var card = DownloadCardView(preview: item)
+        card.onChooseVideos = {}
+        try compare(render(card, thumbnail: nil), named: "collection")
+    }
+
+    private func compare(_ actual: CGImage, named state: String) throws {
+        let name = "\(state).png"
         let reference = Self.root.appendingPathComponent("Tests/Fixtures/Cards/\(name)")
         if let source = CGImageSourceCreateWithURL(reference as CFURL, nil),
            let expected = CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -28,7 +43,7 @@ struct CardSnapshotTests {
                 let previous = "\(expected.width)×\(expected.height)"
                 Issue.record("\(name) dimensions changed from \(previous) to \(actual.width)×\(actual.height).")
             }
-            Attachment.record(expected, named: "\(status.rawValue)-expected.png", as: .png)
+            Attachment.record(expected, named: "\(state)-expected.png", as: .png)
         } else {
             Issue.record("Missing or unreadable reference image at Tests/Fixtures/Cards/\(name).")
         }
@@ -49,7 +64,6 @@ struct CardSnapshotTests {
 
     private func render(_ status: ItemStatus, countdown: TimeInterval = 8) throws -> CGImage {
         var item = try #require(DownloadItem.samples.first { $0.status == status })
-        let date = Date(timeIntervalSinceReferenceDate: 0)
         if status == .choosing { item.choiceDeadline = date.addingTimeInterval(countdown) }
         if status == .resolving { item.totalBytes = nil }
         var thumbnail: Image?
@@ -61,6 +75,10 @@ struct CardSnapshotTests {
             let image = try #require(NSImage(contentsOf: url))
             thumbnail = Image(nsImage: image)
         }
+        return try render(DownloadCardView(preview: item), thumbnail: thumbnail)
+    }
+
+    private func render(_ card: DownloadCardView, thumbnail: Image?) throws -> CGImage {
         let bounds = CGRect(x: 0, y: 0, width: 624, height: 105)
         // The horizontal quality picker and AppKit light need an actual view hierarchy.
         let window = CardWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
@@ -68,7 +86,7 @@ struct CardSnapshotTests {
         window.colorSpace = .sRGB
         defer { window.close() }
         let scale = window.backingScaleFactor
-        let view = DownloadCardView(preview: item)
+        let view = card
             .frame(width: bounds.width, height: bounds.height)
             .background(D.ink)
             .environment(\.cardSnapshot, CardSnapshot(date: date, thumbnail: thumbnail))

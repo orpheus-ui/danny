@@ -15,6 +15,7 @@ struct DownloadCardView: View {
     var onSignIn: (() -> Void)?
     var onChoose: ((QualityChoice) -> Void)?
     var onChooseSubtitles: ((Set<SubtitleTrack>) -> Void)?
+    var onChooseVideos: (() -> Void)?
     var onResolveExisting: ((ExistingFilePolicy) -> Void)?
     var onKeepExisting: (() -> Void)?
     var onPause: (() -> Void)?
@@ -101,7 +102,11 @@ struct DownloadCardView: View {
         VStack(alignment: .leading, spacing: 8) {
             headerRow
             Spacer(minLength: 0)
-            if item.status == .choosing, let options = item.qualityOptions, let onChoose {
+            if item.status == .choosing, let onChooseVideos {
+                CardChoiceChip(title: "Choose Videos…", isPrimary: true, help: "Select videos to download") {
+                    onChooseVideos()
+                }
+            } else if item.status == .choosing, let options = item.qualityOptions, let onChoose {
                 QualityChips(options: options, deadline: item.choiceDeadline, onChoose: onChoose)
             } else if item.status == .choosing, let tracks = item.subtitleOptions, let onChooseSubtitles {
                 SubtitleChoices(tracks: tracks, onChoose: onChooseSubtitles)

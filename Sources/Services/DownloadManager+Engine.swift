@@ -4,6 +4,19 @@ import Foundation
 
 /// What Danny asks yt-dlp before a download: the link's details, and the tools' versions.
 extension DownloadManager {
+    /// Fails the item with install steps when yt-dlp can't be found.
+    func engineIsInstalled(for itemID: UUID) -> Bool {
+        guard !binaries.ytdlp.fileExistsAsExecutable else { return true }
+        fail(
+            itemID: itemID,
+            message: """
+            yt-dlp not found. Install with `brew install yt-dlp ffmpeg` \
+            or run scripts/fetch-dependencies.sh.
+            """,
+        )
+        return false
+    }
+
     func toolVersions() async -> String {
         async let ytdlpVersion = client.version(binaries: binaries)
         let ffmpegInstalled = binaries.ffmpegDirectory != nil
@@ -41,10 +54,18 @@ extension DownloadManager {
         let wantsCaptions = item?.subtitleSelection
             .map { !$0.isEmpty } ?? (settings.askForSubtitles && item?.run == nil)
         let discovery = choice != .audio && wantsCaptions ? ["--simulate", "--write-subs", "--write-auto-subs"] : []
-        let arguments = await youTubeTokens.arguments(cookies + presetArguments + discovery, for: url)
+        let options = presetArguments + discovery + (item?.playlistArguments ?? [])
+        let arguments = await youTubeTokens.arguments(cookies + options, for: url)
         let metadata = try await client.probe(url: url, binaries: binaries, extraArguments: arguments)
         guard !Task.isCancelled, items.contains(where: { $0.id == itemID && $0.status == .resolving })
         else { return nil }
+        if let listing = metadata.collection {
+            try offerCollection(listing, for: itemID)
+            return nil
+        }
+        if item?.playlistIndex != nil, item?.collectionEntryID != metadata.id {
+            throw YTDLPError(message: "This collection changed. Add its link again and choose the video.")
+        }
         // One change to the list, not one per field.
         updateItem(itemID) {
             $0.title = metadata.title.isEmpty ? $0.title : metadata.title

@@ -30,6 +30,7 @@ final class DownloadManager {
     /// The list in display order: the sections one after the other.
     private(set) var visibleItems: [DownloadItem] = []
     var pendingManualAdd = false
+    var collections: [UUID: CollectionListing] = [:]
     private(set) var lastFailureMessage: String?
     /// The last yt-dlp update check, for Settings: nil until one has run.
     private(set) var engineCheck: YTDLPUpdater.Check?
@@ -94,29 +95,22 @@ final class DownloadManager {
         binaries = YTDLPClient.locateBinaries()
     }
 
-    @discardableResult
-    func add(url: URL, qualityOverride: QualityPreset? = nil) -> Bool {
-        let normalized = Self.normalize(url)
-        if items.contains(where: { Self.normalize($0.sourceURL) == normalized && $0.status.isActive }) {
-            return false
+    /// Insert the whole selection in one change. The pump takes the oldest card first.
+    func enqueue(_ additions: [DownloadItem], replacing id: UUID? = nil) {
+        var queue = items
+        if let id {
+            collections[id] = nil
+            queue.removeAll { $0.id == id }
         }
-        var item = DownloadItem(url: normalized)
-        item.qualityOverride = qualityOverride
-        item.title = normalized.host ?? normalized.absoluteString
-        items.insert(item, at: 0)
+        queue.insert(contentsOf: additions.reversed(), at: 0)
+        items = queue
         saveSoon()
         pump()
-        return true
-    }
-
-    static func normalize(_ url: URL) -> URL {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-        components.fragment = nil
-        return components.url ?? url
     }
 
     /// Stops the card's run where Retry can start it again, and deletes what it downloaded.
     func cancel(id: UUID) {
+        collections[id] = nil
         let run = stopRun(id)
         guard let item = items.first(where: { $0.id == id }), item.status.isActive else { return }
         updateItem(id) {
@@ -130,7 +124,9 @@ final class DownloadManager {
     }
 
     func retry(id: UUID) {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = items.firstIndex(where: { $0.id == id }),
+              !hasActiveDownload(matching: Self.downloadKey(for: items[index]))
+        else { return }
         items[index].status = .queued
         items[index].fractionCompleted = nil
         items[index].downloadedBytes = nil
@@ -145,6 +141,7 @@ final class DownloadManager {
 
     /// Removes the card; an unfinished one takes its partial files with it.
     func remove(id: UUID) {
+        collections[id] = nil
         let item = items.first { $0.id == id }
         let run = stopRun(id)
         items.removeAll { $0.id == id }
@@ -251,19 +248,6 @@ final class DownloadManager {
         }
     }
 
-    /// Fails the item with install steps when yt-dlp can't be found.
-    private func engineIsInstalled(for itemID: UUID) -> Bool {
-        guard !binaries.ytdlp.fileExistsAsExecutable else { return true }
-        fail(
-            itemID: itemID,
-            message: """
-            yt-dlp not found. Install with `brew install yt-dlp ffmpeg` \
-            or run scripts/fetch-dependencies.sh.
-            """,
-        )
-        return false
-    }
-
     private func downloadPhase(
         itemID: UUID, url: URL, extraArguments: [String], planned: [String: Int64],
     ) async throws -> String? {
@@ -287,7 +271,8 @@ final class DownloadManager {
         }
         for try await event in client.downloadStream(
             url: url, into: items[index].run?.directory ?? downloadDirectory(for: url), binaries: binaries,
-            extraArguments: arguments + YTDLPClient.limitRateArguments(settings.speedLimit),
+            extraArguments: arguments + items[index].playlistArguments + YTDLPClient
+                .limitRateArguments(settings.speedLimit),
         ) {
             try Task.checkCancellation()
             guard let index = items.firstIndex(where: { $0.id == itemID }) else { return nil }

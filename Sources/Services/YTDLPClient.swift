@@ -2,74 +2,6 @@ import Foundation
 import OSLog
 import Synchronization
 
-/// One file of a merged download, as the probe lists it.
-nonisolated struct RequestedFormat: Decodable {
-    var formatID: String
-    var filesize: Int64?
-    var filesizeApprox: Int64?
-
-    enum CodingKeys: String, CodingKey {
-        case formatID = "format_id"
-        case filesize
-        case filesizeApprox = "filesize_approx"
-    }
-}
-
-nonisolated struct VideoMetadata: Decodable {
-    var id: String
-    var title: String
-    var fileExtension: String?
-    var vcodec: String?
-    var acodec: String?
-    var thumbnail: String?
-    var webpageURL: String?
-    var webpageURLDomain: String?
-    var width: Int?
-    var height: Int?
-    var duration: Double?
-    var filesizeApprox: Int64?
-    var extractor: String?
-    /// The files a merged download fetches, such as video then audio.
-    var requestedFormats: [RequestedFormat]?
-
-    /// Approximate size of each file the download will fetch, by format id.
-    var plannedFiles: [String: Int64] {
-        var planned: [String: Int64] = [:]
-        for format in requestedFormats ?? [] {
-            planned[format.formatID] = format.filesize ?? format.filesizeApprox
-        }
-        return planned
-    }
-
-    /// Every format the site offers, for the quality options.
-    var formats: [FormatInfo]?
-    var subtitles: SubtitleLanguages?
-    var automaticCaptions: SubtitleLanguages?
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case title
-        case fileExtension = "ext"
-        case vcodec, acodec
-        case thumbnail
-        case webpageURL = "webpage_url"
-        case webpageURLDomain = "webpage_url_domain"
-        case width
-        case height
-        case duration
-        case filesizeApprox = "filesize_approx"
-        case extractor
-        case requestedFormats = "requested_formats"
-        case formats, subtitles
-        case automaticCaptions = "automatic_captions"
-    }
-
-    var resolutionLabel: String? {
-        guard let width, let height, width > 0, height > 0 else { return nil }
-        return "\(width)x\(height)"
-    }
-}
-
 nonisolated enum DownloadEvent: Equatable, Sendable {
     /// `file` is the format id being fetched; merged downloads fetch one file per format.
     case progress(downloaded: Int64, total: Int64?, speedBytesPerSecond: Double?, file: String? = nil)
@@ -94,6 +26,7 @@ nonisolated struct YTDLPClient: Sendable {
     /// How long `--version` may take before yt-dlp is killed. The macOS build unpacks
     /// itself on every run, which can take 20 s on a busy Mac.
     var versionTimeout: Duration = .seconds(60)
+    var probeTimeout: Duration = .seconds(120)
 
     struct Binaries: Sendable {
         let ytdlp: URL
@@ -156,16 +89,48 @@ nonisolated struct YTDLPClient: Sendable {
 
     @concurrent
     func probe(url: URL, binaries: Binaries, extraArguments: [String] = []) async throws -> VideoMetadata {
-        let output = try await runProcess(
-            binaries.ytdlp,
-            ["-J", "--no-playlist", "--skip-download"] + binaries.runtimeArguments + SystemProxy.current()
-                + extraArguments + [url.absoluteString],
-        )
-        guard let data = output.data(using: .utf8),
-              let metadata = try? JSONDecoder().decode(VideoMetadata.self, from: data)
+        let indexed = try Self.hasIndex(extraArguments)
+        let page = indexed ? url : CollectionListing.probeURL(for: url)
+        let arguments = (indexed ? ["-j"] : ["-J", "--flat-playlist"])
+            + ["--ignore-config", "--no-playlist", "--skip-download"]
+            + binaries.runtimeArguments + SystemProxy.current() + extraArguments
+        do {
+            let item = try await probePage(page, source: url, binary: binaries.ytdlp, arguments: arguments)
+            if page == url || item.collection?.entries.isEmpty != true { return item }
+        } catch let error as YTDLPError
+            where page != url && error.message.localizedCaseInsensitiveContains("videos tab")
+        {
+            // A channel with only Shorts or live streams can lack a Videos tab.
+        }
+        try Task.checkCancellation()
+        return try await probePage(url, source: url, binary: binaries.ytdlp, arguments: arguments)
+    }
+
+    /// An indexed post must select exactly one positive position.
+    private static func hasIndex(_ arguments: [String]) throws -> Bool {
+        guard let flag = arguments.firstIndex(of: "--playlist-items") else { return false }
+        guard flag == arguments.lastIndex(of: "--playlist-items"), flag + 1 < arguments.count,
+              let index = Int(arguments[flag + 1]), index > 0
         else {
+            throw YTDLPError(message: "Choose one video from this post.")
+        }
+        return true
+    }
+
+    private func probePage(_ page: URL, source: URL, binary: URL, arguments: [String]) async throws -> VideoMetadata {
+        let output = try await runProcess(
+            binary, arguments + [page.absoluteString], timeout: probeTimeout,
+        )
+        let decoder = JSONDecoder()
+        if let key = CollectionListing.requestedURL { decoder.userInfo[key] = source }
+        guard let data = output.data(using: .utf8),
+              var metadata = try? decoder.decode(VideoMetadata.self, from: data)
+        else {
+            try Task.checkCancellation()
             throw YTDLPError(message: "Danny couldn't find a downloadable video at this link.")
         }
+        metadata.collection?.excludeSources([source, page])
+        try Task.checkCancellation()
         return metadata
     }
 
@@ -222,11 +187,12 @@ nonisolated struct YTDLPClient: Sendable {
             "download:\u{40}P|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s"
                 + "|%(progress._speed_str)s|%(info.format_id)s|%(info.ext)s"
 
-        var arguments = Self.downloadArguments(in: directory, progressTemplate: progressTemplate)
-        if let ffmpeg = binaries.ffmpegDirectory {
-            arguments += ["--ffmpeg-location", ffmpeg.path]
-        }
-        arguments += binaries.runtimeArguments + SystemProxy.current() + extraArguments
+        _ = try Self.hasIndex(extraArguments)
+        let ffmpeg = binaries.ffmpegDirectory.map { ["--ffmpeg-location", $0.path] } ?? []
+        var arguments = Self.downloadArguments(
+            in: directory, progressTemplate: progressTemplate,
+            extraArguments: ffmpeg + binaries.runtimeArguments + SystemProxy.current() + extraArguments,
+        )
         let workspace = try AudioWorkspace.prepare(in: directory, arguments: &arguments)
         defer { workspace?.clean(keepingPartials: Task.isCancelled) }
         arguments.append(url.absoluteString)
@@ -254,7 +220,7 @@ nonisolated struct YTDLPClient: Sendable {
                 } else if line.hasPrefix("WARNING") {
                     // Kept in the system log: they explain thin format lists (`log show
                     // --predicate 'subsystem == "app.danny.desktop"'`).
-                    Self.log.warning("\(line, privacy: .public)")
+                    Self.log.warning("\(line, privacy: .private)")
                 }
             }
         }
@@ -276,15 +242,19 @@ nonisolated struct YTDLPClient: Sendable {
         if let event = try report.finalEvent(workspace: workspace, arguments: extraArguments) { onEvent(event) }
     }
 
-    static func downloadArguments(in directory: URL, progressTemplate: String) -> [String] {
-        [
-            "--newline", "--no-playlist", "--progress",
+    static func downloadArguments(
+        in directory: URL, progressTemplate: String, extraArguments: [String] = [],
+    ) -> [String] {
+        let limit = extraArguments.contains("--playlist-items") ? [] : ["--playlist-items", "1"]
+        return [
+            // One item only, even if the page becomes a collection after its probe.
+            "--ignore-config", "--newline", "--no-playlist", "--progress",
             "--print", "after_move:%(playlist_index&TRACK|FILE)s:%(filepath)s",
             "--progress-template", progressTemplate,
             "--progress-template", "postprocess:@PP|%(progress.postprocessor)s|%(progress.status)s",
             // Only speeds up fragmented streams (DASH, HLS); more than ~8 invites rate limits.
             "--concurrent-fragments", "8",
-        ] + outputArguments(in: directory)
+        ] + limit + outputArguments(in: directory) + extraArguments
     }
 
     /// The speed limit setting as yt-dlp arguments: bytes per second, 0 for none.
@@ -374,7 +344,7 @@ nonisolated struct YTDLPClient: Sendable {
         }
         let errorLines = errorText.split(separator: "\n").map(String.init)
         for line in errorLines where line.hasPrefix("WARNING") {
-            Self.log.warning("\(line, privacy: .public)")
+            Self.log.warning("\(line, privacy: .private)")
         }
 
         guard process.terminationStatus == 0 else {

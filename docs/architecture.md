@@ -39,6 +39,15 @@ Tests/DannyTests/       Swift Testing unit tests
    bitrate. These choices travel with the card across restarts. Editing or deleting
    a saved preset leaves the queued copy and other downloads alone.
 3. `YTDLPClient.probe` runs `yt-dlp -J` for title, size, resolution and thumbnail.
+   Flat playlist and channel results wait on a Choose Videos card without
+   occupying a download slot. Only the original link persists while waiting.
+   Danny replaces the card with the selected available pages in source order,
+   skipping active duplicates. Each new card inherits any one-time preset and
+   goes through the usual probe and destination checks. A link to an individual
+   video keeps its single-video behavior even in a playlist. For videos that
+   share a single post URL, Danny stores the selected index and verifies its
+   video ID on the next probe. Probes and downloads ignore external yt-dlp
+   configuration to keep playlist limits under Danny's control.
    When subtitle selection is on, a simulated video probe also lists the
    supplied and generated languages. A card with tracks releases its queue
    slot while it waits for a selection or Skip. The card stores language

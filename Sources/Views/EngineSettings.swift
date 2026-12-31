@@ -28,6 +28,7 @@ struct EngineSettings: View {
                 """)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            .disabled(!updater.isRunning)
 
             Section {
                 LabeledContent("Download engine") {

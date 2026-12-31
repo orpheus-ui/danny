@@ -85,6 +85,19 @@ struct AppUpdaterTests {
         #expect(manager.isSafeToUpdate)
     }
 
+    @Test func `a second restart request cannot bypass a postponed installation`() throws {
+        let delegate: any SPUUpdaterDelegate = updater
+        let driver = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: delegate, userDriverDelegate: nil,
+        )
+        try manager.add(url: #require(URL(string: "https://example.com/video")))
+        #expect(delegate.updaterShouldRelaunchApplication?(driver.updater) ?? true)
+        let postponed = updater.postponeIfBusy { Issue.record("Unexpected install") }
+        #expect(postponed)
+        #expect(!(delegate.updaterShouldRelaunchApplication?(driver.updater) ?? true))
+        #expect(!manager.activity.installingUpdate)
+    }
+
     @Test func `an aborted update cannot restart later`() async throws {
         try manager.add(url: #require(URL(string: "https://example.com/video")))
         let id = try #require(manager.items.first?.id)

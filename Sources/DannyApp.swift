@@ -70,7 +70,8 @@ final class DannyLifecycle: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Quit Without Saving")
         if alert.runModal() == .alertSecondButtonReturn { return .terminateNow }
-        model.updater.resetHandoff()
+        // Cancelling an ordinary quit must preserve a postponed update.
+        if model.manager.activity.installingUpdate { model.updater.resetHandoff() }
         return .terminateCancel
     }
 }

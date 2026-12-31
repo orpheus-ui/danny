@@ -132,11 +132,13 @@ up the public key or creates a pair. Confirm the existing public key with
    in that folder. Check the bundle identity, versions, nested signatures and
    provenance of the files. A matching checksum alone cannot establish origin.
 2. From the project root, give the script the path to the final ZIP and the
-   commit count of the release commit. For example, on the release commit:
+   commit count of the release commit. Use the downloaded draft in a fresh
+   directory, and compare the hashes against the main workflow log. For
+   example, with the release commit checked out and `DRAFT` set to that directory:
    ```bash
    build=$(git rev-list --count HEAD)
-   scripts/sign-update.py sign build/release/Danny-0.2.0.zip "$build"
-   scripts/sign-update.py verify build/release/Danny-0.2.0.zip "$build"
+   scripts/sign-update.py sign "$DRAFT/Danny-0.2.0.zip" "$build"
+   scripts/sign-update.py verify "$DRAFT/Danny-0.2.0.zip" "$build"
    ```
    Signing verifies the app, signs the exact ZIP, creates `appcast.xml` beside
    it and signs that file. Both commands check the signatures using the public

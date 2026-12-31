@@ -11,6 +11,7 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var pending: (() -> Void)?
+    private(set) var isRunning = false
     private(set) var canCheck = false
     private(set) var status: String?
 
@@ -47,6 +48,7 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
         let updater = driver.updater
         do {
             try updater.start()
+            isRunning = true
         } catch {
             status = "Danny couldn’t start the updater. Check the installed copy of the app."
             return
@@ -97,6 +99,15 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
         guard parts.count == 7, parts.prefix(5) == ["/", "orpheus-ui", "danny", "releases", "download"],
               parts[5].wholeMatch(of: /v[0-9]+\.[0-9]+\.[0-9]+/) != nil else { return false }
         return parts[6] == "Danny-\(parts[5].dropFirst()).zip"
+    }
+
+    /// Sparkle asks this on every attempt but only offers to postpone once.
+    /// A retry while the first handler is waiting would skip the queue check.
+    func updaterShouldRelaunchApplication(_: SPUUpdater) -> Bool {
+        guard pending != nil else { return true }
+        resetHandoff()
+        status = "Danny is still busy. Check for updates again when the queue is clear."
+        return false
     }
 
     func updater(

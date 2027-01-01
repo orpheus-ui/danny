@@ -5,14 +5,14 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <title>Danny</title>
     <sparkle:bundleIdentifier>app.danny.desktop</sparkle:bundleIdentifier>
     <item>
-      <title>Danny 0.2.0</title>
-      <sparkle:version>92</sparkle:version>
-      <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+      <title>Danny 0.2.1</title>
+      <sparkle:version>95</sparkle:version>
+      <sparkle:shortVersionString>0.2.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/orpheus-ui/danny/releases/download/v0.2.0/Danny-0.2.0.zip" length="59000380" type="application/octet-stream" sparkle:edSignature="Aex3ejPDgII99g6B5cxCC0ytqJ7mtvmhmM4kHxzvLzvHd9mhWHjboOcdj3zIVOszrsUe3C3tUrG+LGc1DyRQBQ=="></enclosure>
+      <enclosure url="https://github.com/orpheus-ui/danny/releases/download/v0.2.1/Danny-0.2.1.zip" length="59008036" type="application/octet-stream" sparkle:edSignature="1tVn/BGEgK/85EqyMnAqcK1O6LCceubhBuenQxyiFU86ewEsVgYsYajpf00B47+VKH0c3/cF5JenX2Gcd7oJDw=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: mVZ+cNeELnaSTJb69eXUCavWSeOqHl2zt9gP+RuY+cESrSmBUNI2m/ChHzc3QunKFpWtyj/SezOCmwoJd9bnBg==
+edSignature: s1cEmLn+T61TnktB13Yn2WNCq1+mMzW3nLN7h2jTZHZUM3J658M2YQEvXTXA2GeZymRk4u2ZZSfIvGtbV0nFBA==
 length: 1025
 -->

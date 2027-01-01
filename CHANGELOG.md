@@ -2,6 +2,11 @@
 
 What changed in each Danny release. Generated from pull request titles by
 [git-cliff](https://git-cliff.org) — see cliff.toml.
+## 0.2.1 — 2027-01-01
+
+### Fixed
+
+- Show the installed yt-dlp version after an engine check (#156)
 ## 0.2.0 — 2026-12-31
 
 ### New

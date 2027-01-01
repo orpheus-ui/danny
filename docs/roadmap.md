@@ -1,6 +1,6 @@
 # Roadmap
 
-**The v0.2.0 preview adds smarter downloads and opt-in app updates.**
+**The v0.2.1 preview fixes the download engine status in Settings.**
 The [M1 plan](plans/2026-10-14-m1-match-the-design.md) still tracks final
 visual sign-off against the design.
 
@@ -14,6 +14,7 @@ implementation across several PRs. The [backlog](backlog.md) holds unscheduled w
 |---|---|---|
 | [v0.1.0 preview](https://github.com/orpheus-ui/danny/releases/tag/v0.1.0) | Released 2026-10-25 | First public build, ad-hoc signed |
 | [v0.2.0 preview](https://github.com/orpheus-ui/danny/releases/tag/v0.2.0) | M1, M4 and M5 | Smoother progress, audio presets, subscriptions, captions, SponsorBlock, clips and signed app updates |
+| [v0.2.1 preview](https://github.com/orpheus-ui/danny/releases/tag/v0.2.1) | Patch | Show the installed yt-dlp version after an engine check |
 | v1.0.0 | [M1](https://github.com/orpheus-ui/danny/milestone/1) → [M4](https://github.com/orpheus-ui/danny/milestone/2) → [M5](https://github.com/orpheus-ui/danny/milestone/3) | A signed, self-updating video downloader |
 | v1.1.0 | [M3](https://github.com/orpheus-ui/danny/milestone/4) | Watch torrents while they download |
 | v2.0.0 | [M2](https://github.com/orpheus-ui/danny/milestone/5) → [M4](https://github.com/orpheus-ui/danny/milestone/6) | Plugins for any file type and opt-in AI extraction |
